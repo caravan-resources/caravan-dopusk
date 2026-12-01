@@ -50,6 +50,14 @@ tr.miss td { background:var(--redbg); }
 #login { max-width:340px; margin:14vh auto; background:#fff; padding:28px; border-radius:14px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,.1); }
 #login input { width:100%; margin:14px 0 10px; padding:12px; }
 .hidden { display:none !important; }
+.moves { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; }
+.mv { border:1.5px solid var(--border); border-radius:10px; padding:10px 12px; background:#fff; }
+.mv.has { border-color:var(--gold); }
+.mv h4 { font-size:14px; font-weight:800; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.mv .big { font-size:20px; font-weight:800; margin-top:2px; color:var(--navy); } .mv .big.zero { color:var(--gray); }
+.mv .sm { font-size:12px; color:var(--gray); margin-bottom:4px; }
+.mv .ent { font-size:12px; padding:3px 0; border-top:1px dashed var(--border); line-height:1.4; } .mv .ent b { font-variant-numeric:tabular-nums; }
+.dtgrp { font-weight:800; font-size:13px; margin:12px 0 6px; padding-bottom:3px; border-bottom:1.5px solid var(--border); display:flex; justify-content:space-between; } .dtgrp:first-child { margin-top:0; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="bvr-plan.js"></script>
@@ -295,6 +303,30 @@ function totals(list) {
   return t;
 }
 
+// ═════════ Группы простоев ═════════
+// Та же таблица в bvr-form.html (DT_GROUPS) — менять в обоих файлах сразу. Группа считается по названию причины,
+// в данных смены она не хранится; неизвестная или старая причина попадает в «Прочие».
+const DT_GROUPS = [
+  { id: "tech",   title: "Технологические", reasons: ["Заправка водой","Заправка ДТ","Обед","Перегон","Замер скважин","Ожидание (нет фронта, блока)"] },
+  { id: "repair", title: "Ремонтные",       reasons: ["Тех. уход","Ремонт","Буровой инструмент"] },
+  { id: "other",  title: "Прочие",          reasons: ["Другое"] },
+];
+const DT_MOVE = "Перегон";
+function dtGroup(reason) {
+  const r = String(reason || "").trim().toLowerCase();
+  for (let i = 0; i < DT_GROUPS.length; i++) if (DT_GROUPS[i].reasons.some(x => x.toLowerCase() === r)) return DT_GROUPS[i].id;
+  return "other";
+}
+function dtGroupTitle(id) { const g = DT_GROUPS.filter(x => x.id === id)[0]; return g ? g.title : "Прочие"; }
+// минуты простоев по группам для списка смен
+function dtSplit(list) {
+  const o = { tech: 0, repair: 0, other: 0 };
+  list.forEach(s => (s.downtimes || []).forEach(d => { o[dtGroup(d.reason)] += num(d.minutes); }));
+  return o;
+}
+function isMove(d) { return String(d.reason || "").trim().toLowerCase() === DT_MOVE.toLowerCase(); }
+function plMoves(n) { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? "перегонов" : b === 1 ? "перегон" : b >= 2 && b <= 4 ? "перегона" : "перегонов"; }
+
 // ═════════ KPI буровиков ═════════
 // План — из книги KPI буровиков (лист «План машинистов», как в панели диспетчера). Факт — смены БВР (форма буровика + загруженный журнал).
 // Учёт по суткам станка: суточный план станка (сумма по всем строкам плана станка за дату) и суточный факт станка (день + ночь)
@@ -498,20 +530,37 @@ function renderSum() {
     '<div class="kpi"><span>Перебур, п/м</span><b>' + fmt(t.mI, 1) + '</b><small>' + fmt(t.redrill) + ' скв. · ' + fmt(t.pctRe, 1) + ' % метров</small></div>' +
     '<div class="kpi"><span>Время бурения</span><b>' + hm(t.min) + '</b></div>' +
     '<div class="kpi"><span>Производительность</span><b>' + (t.min ? fmt(t.mph, 1) : "—") + '</b><small>м/час</small></div>' +
-    '<div class="kpi"><span>Простои</span><b>' + hm(t.dt) + '</b></div></div>';
+    '<div class="kpi"><span>Простои</span><b>' + hm(t.dt) + '</b><small>технолог. ' + hm(dtSplit(list).tech) + ' · ремонт ' + hm(dtSplit(list).repair) + (dtSplit(list).other ? ' · прочие ' + hm(dtSplit(list).other) : '') + '</small></div></div>';
+
+  // перегоны: отдельная плашка по каждому станку
+  const mvRigs = $("fRig").value ? [$("fRig").value] : RIGS;
+  h += '<div class="card"><h3>Перегоны по станкам</h3><div class="moves">' + (mvRigs.length ? mvRigs.map(r => {
+    const rows = [];
+    list.filter(s => s.equipmentId === r).forEach(s => (s.downtimes || []).forEach(d => { if (isMove(d)) rows.push({ s: s, d: d }); }));
+    rows.sort((a, b) => a.s.date === b.s.date ? b.s.smena - a.s.smena : (a.s.date < b.s.date ? 1 : -1));
+    const n = rows.length, tot = rows.reduce((a, x) => a + num(x.d.minutes), 0);
+    const ents = rows.slice(0, 6).map(x => '<div class="ent"><b>' + ddmm(x.s.date) + (x.s.smena === 1 ? " Н" : " Д") + '</b> · ' + fmt(num(x.d.minutes)) + ' мин' + (x.d.from && x.d.to ? ' · ' + esc(x.d.from) + '–' + esc(x.d.to) : '') + (x.d.note ? ' — ' + esc(x.d.note) : '') + '</div>').join("");
+    return '<div class="mv' + (n ? ' has' : '') + '"><h4>' + esc(r) + '</h4><div class="big' + (n ? '' : ' zero') + '">' + n + ' ' + plMoves(n) + '</div>' +
+      '<div class="sm">' + (n ? 'всего ' + hm(tot) + ' · в среднем ' + fmt(tot / n) + ' мин' : 'за период не записано') + '</div>' + ents + (n > 6 ? '<div class="ent" style="color:var(--gray)">и ещё ' + (n - 6) + ' — вкладка «Смены»</div>' : '') + '</div>';
+  }).join("") : '<div class="note">Станков нет</div>') + '</div><div class="note">Считаются простои с причиной «' + DT_MOVE + '», которые буровик записал в форме смены. В записях из Excel-журнала простоев по причинам нет.</div></div>';
 
   // по станкам
   const byRig = {}; list.forEach(s => { (byRig[s.equipmentId] = byRig[s.equipmentId] || []).push(s); });
   const rigs = Object.keys(byRig).sort((a, b) => rigNo(a).localeCompare(rigNo(b)));
-  h += '<div class="card"><h3>По станкам</h3><div class="scroll"><table><tr><th>Станок</th><th class="r">Смен</th><th class="r">Скв.</th><th class="r">Обурено, м</th><th class="r">Перебур, скв.</th><th class="r">Перебур, м</th><th class="r">Бурение</th><th class="r">м/час</th><th class="r">Простой</th></tr>';
-  h += rigs.length ? rigs.map(r => { const x = totals(byRig[r]); return "<tr><td><b>" + esc(r) + "</b></td><td class='r'>" + x.shifts + "</td><td class='r'>" + fmt(x.holes) + "</td><td class='r'>" + fmt(x.mH, 1) + "</td><td class='r'>" + fmt(x.redrill) + "</td><td class='r'>" + fmt(x.mI, 1) + "</td><td class='r'>" + hm(x.min) + "</td><td class='r'>" + (x.min ? fmt(x.mph, 1) : "—") + "</td><td class='r'>" + hm(x.dt) + "</td></tr>"; }).join("") : '<tr><td colspan="9" style="color:#64748B">За период смен нет</td></tr>';
+  h += '<div class="card"><h3>По станкам</h3><div class="scroll"><table><tr><th>Станок</th><th class="r">Смен</th><th class="r">Скв.</th><th class="r">Обурено, м</th><th class="r">Перебур, скв.</th><th class="r">Перебур, м</th><th class="r">Бурение</th><th class="r">м/час</th><th class="r">Простой</th><th class="r">Технолог.</th><th class="r">Ремонт</th></tr>';
+  h += rigs.length ? rigs.map(r => { const x = totals(byRig[r]), sp = dtSplit(byRig[r]); return "<tr><td><b>" + esc(r) + "</b></td><td class='r'>" + x.shifts + "</td><td class='r'>" + fmt(x.holes) + "</td><td class='r'>" + fmt(x.mH, 1) + "</td><td class='r'>" + fmt(x.redrill) + "</td><td class='r'>" + fmt(x.mI, 1) + "</td><td class='r'>" + hm(x.min) + "</td><td class='r'>" + (x.min ? fmt(x.mph, 1) : "—") + "</td><td class='r'>" + hm(x.dt) + "</td><td class='r'>" + (sp.tech ? hm(sp.tech) : "") + "</td><td class='r'>" + (sp.repair ? hm(sp.repair) : "") + "</td></tr>"; }).join("") : '<tr><td colspan="11" style="color:#64748B">За период смен нет</td></tr>';
   h += "</table></div></div>";
 
   // простои по причинам
   const byReason = {}; let dtAll = 0;
   list.forEach(s => (s.downtimes || []).forEach(d => { byReason[d.reason || "Без причины"] = (byReason[d.reason || "Без причины"] || 0) + num(d.minutes); dtAll += num(d.minutes); }));
   const rs = Object.keys(byReason).sort((a, b) => byReason[b] - byReason[a]);
-  h += '<div class="card"><h3>Простои по причинам</h3><div class="bars">' + (rs.length ? rs.map(k => '<div class="b"><span>' + esc(k) + '</span><div style="flex:1"><div class="fill" style="width:' + Math.max(2, byReason[k] / byReason[rs[0]] * 100) + '%"></div></div><span class="v">' + hm(byReason[k]) + '</span></div>').join("") : '<div class="note">Простоев не записано</div>') + '</div></div>';
+  h += '<div class="card"><h3>Простои по причинам</h3><div class="bars">' + (rs.length ? DT_GROUPS.map(g => {
+    const ks = rs.filter(k => dtGroup(k) === g.id);
+    if (!ks.length) return "";
+    return '<div class="dtgrp"><span>' + esc(g.title) + '</span><span>' + hm(ks.reduce((a, k) => a + byReason[k], 0)) + '</span></div>' +
+      ks.map(k => '<div class="b"><span>' + esc(k) + '</span><div style="flex:1"><div class="fill" style="width:' + Math.max(2, byReason[k] / byReason[rs[0]] * 100) + '%"></div></div><span class="v">' + hm(byReason[k]) + '</span></div>').join("");
+  }).join("") : '<div class="note">Простоев не записано</div>') + '</div></div>';
 
   // сетка сдачи смен: кто не сдал
   const from = $("fFrom").value, to = $("fTo").value, days = daysBetween(from, to);
@@ -997,13 +1046,13 @@ async function exportAll() {
   const dt = iso => xlDate(iso);
   const sh = [["Дата", "Смена", "Станок", "Оператор", "Табельный №", "Диаметр", "Блоки", "Скв., шт", "Перебур, шт", "Обурено, м", "Перебур, м", "Бурение, мин", "Простой, мин", "Примечание", "Сдана", "Исправлена", "ID смены"]];
   const hs = [["Дата", "Смена", "Станок", "Оператор", "№ скважины", "Метраж, м", "Время, мин", "Перебур", "Вместо скважины №", "Блок", "Примечание"]];
-  const ds = [["Дата", "Смена", "Станок", "Оператор", "Причина", "Минут", "С", "До", "Комментарий"]];
+  const ds = [["Дата", "Смена", "Станок", "Оператор", "Причина", "Минут", "С", "До", "Комментарий", "Группа"]];
   const rp = [["Дата", "Смена", "Станок", "Оператор", "Инструмент", "Модель / номер", "На скважине №"]];
   all.forEach(s => {
     const d = dt(s.date), sm = Number(s.smena);
     sh.push([d, sm, s.equipmentId, s.empName, s.empId, s.diameter, s.blocks, num(s.holesCount), num(s.redrillCount), num(s.metersDrilled), num(s.metersRedrill), num(s.drillMinutes), num(s.downtimeMinutes), s.note || "", s.createdAt || "", s.updatedAt || "", s.shiftId]);
     (s.holes || []).forEach(h => hs.push([d, sm, s.equipmentId, s.empName, h.n, num(h.depth), num(h.minutes), h.redrill ? "да" : "", h.replacesHole || "", h.block || "", h.note || ""]));
-    (s.downtimes || []).forEach(x => ds.push([d, sm, s.equipmentId, s.empName, x.reason, num(x.minutes), x.from || "", x.to || "", x.note || ""]));
+    (s.downtimes || []).forEach(x => ds.push([d, sm, s.equipmentId, s.empName, x.reason, num(x.minutes), x.from || "", x.to || "", x.note || "", dtGroupTitle(dtGroup(x.reason))]));
     (s.replacements || []).forEach(x => rp.push([d, sm, s.equipmentId, s.empName, TOOLS[x.tool] || x.tool, x.model || "", x.atHole || ""]));
   });
   const wb = XLSX.utils.book_new();
@@ -1081,8 +1130,8 @@ function exportXlsx(rigs) {
   const remAoa = [["Дата", "Смена", "Станок", "Инструмент", "Наработка снятого, м", "Поставлен (модель)", "Диаметр"]].concat(allRem.map(x => [xlDate(x.date), x.smena, x.rig, TOOLS[x.tool], x.life, x.newModel, x.diameter]));
   const wr = XLSX.utils.aoa_to_sheet(remAoa); for (let i = 1; i < remAoa.length; i++) { const c = wr["A" + (i + 1)]; if (c) c.z = "dd.mm.yyyy"; }
   XLSX.utils.book_append_sheet(wb, wr, "Замены");
-  const dtAoa = [["Дата", "Смена", "Станок", "Оператор", "Причина", "Минут", "С", "До", "Комментарий"]];
-  SHIFTS.filter(s => rigs.indexOf(s.equipmentId) >= 0).forEach(s => (s.downtimes || []).forEach(d => dtAoa.push([xlDate(s.date), s.smena, s.equipmentId, s.empName, d.reason, num(d.minutes), d.from || "", d.to || "", d.note || ""])));
+  const dtAoa = [["Дата", "Смена", "Станок", "Оператор", "Причина", "Минут", "С", "До", "Комментарий", "Группа"]];
+  SHIFTS.filter(s => rigs.indexOf(s.equipmentId) >= 0).forEach(s => (s.downtimes || []).forEach(d => dtAoa.push([xlDate(s.date), s.smena, s.equipmentId, s.empName, d.reason, num(d.minutes), d.from || "", d.to || "", d.note || "", dtGroupTitle(dtGroup(d.reason))])));
   const wd = XLSX.utils.aoa_to_sheet(dtAoa); for (let i = 1; i < dtAoa.length; i++) { const c = wd["A" + (i + 1)]; if (c) c.z = "dd.mm.yyyy"; }
   XLSX.utils.book_append_sheet(wb, wd, "Простои");
   XLSX.writeFile(wb, "БВР_журнал_" + from + "_" + to + ".xlsx");

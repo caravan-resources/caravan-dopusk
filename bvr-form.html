@@ -179,7 +179,12 @@ const CFG = {
   SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec",
   TZ: "Asia/Almaty",
 };
-const REASONS = ["Тех. уход","Заправка водой","Заправка ДТ","Обед","Перегон","Замер скважин","Ремонт","Ожидание (нет фронта, блока)","Другое"];
+// Причины простоя по группам. Та же таблица в bvr-panel.html (DT_GROUPS) — менять в обоих файлах сразу.
+const DT_GROUPS = [
+  { id: "tech",   title: "Технологические", reasons: ["Заправка водой","Заправка ДТ","Обед","Перегон","Замер скважин","Ожидание (нет фронта, блока)"] },
+  { id: "repair", title: "Ремонтные",       reasons: ["Тех. уход","Ремонт","Буровой инструмент"] },
+  { id: "other",  title: "Прочие",          reasons: ["Другое"] },
+];
 const TOOLS = { bit:"Коронка", hammer:"Пневмоударник", top_adapter:"Верхний адаптер", float_adapter:"Плавающий адаптер", rod:"Штанга" };
 
 const params = new URLSearchParams(location.search);
@@ -704,7 +709,7 @@ function applyDefaults() {
 function fail(t, s) { $("errT").textContent = t; $("errS").textContent = s; $("scMain").classList.remove("active"); $("scErr").classList.add("active"); $("bar").style.display = "none"; }
 
 async function init() {
-  $("dReason").innerHTML = REASONS.map(r => '<option>' + esc(r) + '</option>').join("");
+  $("dReason").innerHTML = DT_GROUPS.map(g => '<optgroup label="' + esc(g.title) + '">' + g.reasons.map(r => '<option>' + esc(r) + '</option>').join("") + '</optgroup>').join("");
   $("rTool").innerHTML = Object.keys(TOOLS).map(k => '<option value="' + k + '">' + esc(TOOLS[k]) + '</option>').join("");
   if (!EQ_ID) { fail("Не указана техника", "Откройте журнал через QR-код на станке: в карточке станка нажмите «Журнал бурения»."); return; }
   $("backLink").href = EDIT_ID ? "bvr-panel.html" : "checklist.html?eq=" + encodeURIComponent(EQ_ID);
