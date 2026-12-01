@@ -147,7 +147,7 @@ var BP = (function () {
       if (isIncl(h)) { S.inclined.holes++; if (done) S.inclined.done++; S.inclined.meters += pd; }
       if (done) {
         var d = r2(fd - pd);
-        if (Math.abs(d) >= 0.05) S.deviations.push({ hole: h.hole, row: h.row, plan: pd, fact: fd, diff: d, date: h.date, rig: h.rig });
+        if (Math.abs(d) > 0.2 + 1e-9) S.deviations.push({ hole: h.hole, row: h.row, plan: pd, fact: fd, diff: d, date: h.date, rig: h.rig });
         if (Number(h.count) > 1) S.repeated.push({ hole: h.hole, count: h.count });
         if (h.date) days[h.date] = 1;
         var rg = rigs[h.rig || "—"] || (rigs[h.rig || "—"] = { key: h.rig || "—", holes: 0, meters: 0 }); rg.holes++; rg.meters += fd;

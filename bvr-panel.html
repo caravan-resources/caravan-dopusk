@@ -107,6 +107,16 @@ const ddmm = iso => iso.slice(8, 10) + "." + iso.slice(5, 7);
 // Дата как целый серийный номер Excel: Date-объекты SheetJS получают дробную часть (время) из-за часового пояса
 const xlDate = iso => Math.round((Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86400000);
 
+// Отклонение глубины скважины от проекта фиксируем комментарием, только если оно больше 20 см (решение 01.12.2026).
+// В уже сданных сменах есть комментарии с меньшим отклонением: при показе они скрываются, сами данные не меняются.
+const DEV_MIN = 0.2;
+function devNote(note) {
+  return String(note == null ? "" : note).replace(/\s*\[откл\. от проекта\s*([^\]]*?)\s*м,\s*проект[^\]]*\]/g, function (all, v) {
+    const x = parseFloat(String(v).replace(/[−–]/g, "-").replace(/[\s\u00a0]/g, "").replace(",", "."));
+    return isFinite(x) && Math.abs(x) <= DEV_MIN + 1e-9 ? "" : all;
+  }).trim();
+}
+
 // ═════════ чистая логика (без DOM) — проверяется отдельно ═════════
 function addDays(iso, n) { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function daysBetween(from, to) { const out = []; for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d); return out; }
@@ -133,54 +143,76 @@ function mergeShifts(list) {
 }
 
 function sumDepth(holes, a, b) { let t = 0; for (let i = Math.max(a, 0); i <= b && i < holes.length; i++) t += num(holes[i].depth); return t; }
+function sumMin(holes, a, b) { let t = 0; for (let i = Math.max(a, 0); i <= b && i < holes.length; i++) t += num(holes[i].minutes); return t; }
 
 // Строки журнала по одному станку за период. seed = {bit,hammer,top_adapter,float_adapter,rod}.
+// Если в смене скважины на двух блоках (перегон), на каждый блок идёт отдельная строка журнала:
+// подряд идущие скважины одного блока = одна строка.
 // Замена: скважины ДО указанной (включительно) бурил старый инструмент, дальше — новый.
 // Если скважина не указана — замена считается в начале смены. В колонке «Проходка» —
-// наработка инструмента, стоящего на конец смены. Наработка снятого инструмента уходит в removals.
+// наработка инструмента, стоящего на конец строки. Наработка снятого инструмента (метры и часы) уходит в removals.
+// Часы — время бурения скважин (минуты по скважинам, включая перебур), считаются с нуля; end — метры, endH — часы.
 function buildJournal(rig, shifts, from, to, seed) {
   const byKey = mergeShifts(shifts.filter(s => s.equipmentId === rig));
-  const st = {}; TOOL_KEYS.forEach(k => { st[k] = num(seed && seed[k]); });
+  const st = {}, sth = {}; TOOL_KEYS.forEach(k => { st[k] = num(seed && seed[k]); sth[k] = 0; });
   const rows = [], removals = [];
   daysBetween(from, to).forEach(date => {
     [1, 2].forEach(smena => {
       const grp = byKey[date + "|" + smena] || [];
-      const cells = new Array(21).fill("");
-      const row = { date: date, smena: smena, hasData: grp.length > 0, cells: cells, shifts: grp };
-      cells[1] = smena;
-      if (grp.length) {
-        const holes = [], repl = [];
-        grp.forEach(s => { (s.holes || []).forEach(h => holes.push(h)); (s.replacements || []).forEach(r => repl.push(Object.assign({}, r, { _s: s }))); });
+      if (!grp.length) {
+        const cells = new Array(21).fill(""); cells[1] = smena;
+        TOOL_KEYS.forEach(tool => { cells[TOOL_COLS[tool][1]] = r2(st[tool]); });
+        rows.push({ date: date, smena: smena, hasData: false, cells: cells, shifts: grp });
+        return;
+      }
+      const holes = [], repl = [];
+      grp.forEach(s => {
+        const sb = (s.blockList || []).length === 1 ? s.blockList[0] : "";
+        (s.holes || []).forEach(h => holes.push(Object.assign({}, h, { _b: String(h.block || sb || "").trim(), _s: s })));
+        (s.replacements || []).forEach(r => repl.push(Object.assign({}, r, { _s: s })));
+      });
+      const runs = [];
+      holes.forEach((h, i) => { const last = runs[runs.length - 1]; if (last && last.b === h._b) last.e = i; else runs.push({ b: h._b, s: i, e: i }); });
+      if (!runs.length) runs.push({ b: "", s: 0, e: -1 });
+      // позиция скважины замены в порядке ввода (сначала среди скважин той же записи); не найдена — начало смены
+      const events = repl.map(r => {
+        let p = -1;
+        if (r.atHole) { p = holes.findIndex(h => h._s === r._s && String(h.n) === String(r.atHole)); if (p < 0) p = holes.findIndex(h => String(h.n) === String(r.atHole)); }
+        return { tool: r.tool, p: p, model: r.model || "" };
+      });
+      runs.forEach((run, ri) => {
+        const cells = new Array(21).fill("");
+        const row = { date: date, smena: smena, hasData: true, cells: cells, shifts: grp, block: run.b };
+        cells[1] = smena;
+        const rh = holes.slice(run.s, run.e + 1);
         let hc = 0, rc = 0, mH = 0, mI = 0, min = 0;
-        holes.forEach(h => { min += num(h.minutes); if (h.redrill) { rc++; mI += num(h.depth); } else { hc++; mH += num(h.depth); } });
-        const diam = grp[0].diameter;
-        const blocks = []; grp.forEach(s => (s.blockList || []).forEach(b => { if (blocks.indexOf(b) < 0) blocks.push(b); }));
-        const ops = []; grp.forEach(s => { const n = shortName(s.empName); if (n && ops.indexOf(n) < 0) ops.push(n); });
+        rh.forEach(h => { min += num(h.minutes); if (h.redrill) { rc++; mI += num(h.depth); } else { hc++; mH += num(h.depth); } });
+        const src = rh.length ? Array.from(new Set(rh.map(h => h._s))) : grp;
+        const diam = src[0].diameter;
+        const blocks = [];
+        if (run.b) blocks.push(run.b); else src.forEach(s => (s.blockList || []).forEach(b => { if (blocks.indexOf(b) < 0) blocks.push(b); }));
+        const ops = []; src.forEach(s => { const n = shortName(s.empName); if (n && ops.indexOf(n) < 0) ops.push(n); });
         cells[2] = ops.join("/"); cells[3] = blocks.join("/"); cells[4] = diam || "";
         cells[5] = hc || ""; cells[6] = rc || ""; cells[7] = mH ? r2(mH) : ""; cells[8] = mI ? r2(mI) : ""; cells[9] = min ? Math.round(min) : "";
         cells[10] = min > 0 ? r1((mH + mI) * 60 / min) : "";
         TOOL_KEYS.forEach(tool => {
-          const ev = repl.filter(r => r.tool === tool).map(r => {
-            // позиция скважины замены в порядке ввода; не найдена — начало смены
-            const p = r.atHole ? holes.findIndex(h => String(h.n) === String(r.atHole)) : -1;
-            return { p: p, model: r.model || "" };
-          }).sort((a, b) => a.p - b.p);
-          let cur = st[tool], start = 0, lastModel = "";
+          const ev = events.filter(e => e.tool === tool && ((e.p >= run.s && e.p <= run.e) || (ri === 0 && e.p < 0))).sort((a, b) => a.p - b.p);
+          let cur = st[tool], curH = sth[tool], start = run.s, lastModel = "";
           ev.forEach(e => {
-            const seg = sumDepth(holes, start, e.p);
-            removals.push({ rig: rig, tool: tool, date: date, smena: smena, life: r2(cur + seg), newModel: e.model, diameter: diam || "" });
-            cur = 0; start = e.p + 1; lastModel = e.model || lastModel || "замена";
+            removals.push({ rig: rig, tool: tool, date: date, smena: smena, life: r2(cur + sumDepth(holes, start, e.p)), hours: r2((curH + sumMin(holes, start, e.p)) / 60), newModel: e.model, diameter: diam || "" });
+            cur = 0; curH = 0; start = e.p + 1; lastModel = e.model || lastModel || "замена";
           });
-          cur += sumDepth(holes, start, holes.length - 1);
-          st[tool] = cur;
+          cur += sumDepth(holes, start, run.e); curH += sumMin(holes, start, run.e);
+          st[tool] = cur; sth[tool] = curH;
           if (ev.length) cells[TOOL_COLS[tool][0]] = lastModel;
         });
-      }
-      TOOL_KEYS.forEach(tool => { cells[TOOL_COLS[tool][1]] = r2(st[tool]); });
-      rows.push(row);
+        TOOL_KEYS.forEach(tool => { cells[TOOL_COLS[tool][1]] = r2(st[tool]); });
+        rows.push(row);
+      });
     });
   });
-  return { rows: rows, removals: removals, end: st };
+  const endH = {}; TOOL_KEYS.forEach(k => { endH[k] = r2(sth[k] / 60); });
+  return { rows: rows, removals: removals, end: st, endH: endH };
 }
 
 function rowsToTsv(rows, c0, rig) {
@@ -274,6 +306,7 @@ async function load() {
     const data = await fetch(url).then(r => r.json());
     if (!Array.isArray(data)) throw new Error(data && data.error ? data.error : "ответ сервера не распознан");
     SHIFTS = data.map(s => Object.assign({}, s, { smena: Number(s.smena) }));
+    THIST = null; THIST_P = null;   // история для часов инструмента перечитается при следующем показе вкладки
     msg("");
     $("loadInfo").textContent = "Обновлено " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: CFG.TZ }) + " · смен: " + SHIFTS.length;
   } catch (e) {
@@ -578,6 +611,18 @@ function renderSum() {
 }
 
 // ═════════ Смены ═════════
+// Скважины смены: если смена бурила на двух блоках (перегон), скважины идут отдельными группами по блокам с итогом.
+function holeRowsHtml(s) {
+  const holes = s.holes || [], sb = (s.blockList || []).length === 1 ? s.blockList[0] : "";
+  const lab = x => String(x.block || sb || "").trim();
+  const row = x => "<tr><td>" + esc(x.n) + (x.redrill ? ' <span class="tag">перебур' + (x.replacesHole ? " вм. №" + esc(x.replacesHole) : "") + "</span>" : "") + '</td><td class="r">' + fmt(num(x.depth), 2) + '</td><td class="r">' + fmt(num(x.minutes)) + "</td><td>" + esc(devNote(x.note || "")) + "</td></tr>";
+  const labels = []; holes.forEach(x => { const b = lab(x); if (labels.indexOf(b) < 0) labels.push(b); });
+  if (labels.length < 2) return holes.map(row).join("");
+  return labels.map(b => {
+    const hs = holes.filter(x => lab(x) === b);
+    return '<tr><td colspan="4" style="background:#F1F5F9"><b>' + (b ? "Блок " + esc(b) : "Блок не указан") + "</b> — " + hs.length + " скв., " + fmt(hs.reduce((t, x) => t + num(x.depth), 0), 2) + " м, " + fmt(hs.reduce((t, x) => t + num(x.minutes), 0)) + " мин</td></tr>" + hs.map(row).join("");
+  }).join("");
+}
 let openShift = "", delArm = "";
 function renderShifts() {
   const list = filtered().slice().sort((a, b) => a.date === b.date ? b.smena - a.smena : (a.date < b.date ? 1 : -1));
@@ -588,7 +633,7 @@ function renderShifts() {
     h += '<tr' + (s.source === "journal" ? "" : ' class="click"') + ' data-id="' + esc(s.shiftId) + '"><td>' + ddmmyyyy(s.date) + '</td><td>' + (s.smena === 1 ? "Ночь" : "День") + '</td><td><b>' + esc(s.equipmentId) + '</b>' + (s.source === "journal" ? ' <span class="tag g">журнал</span>' : "") + '</td><td>' + esc(s.empName) + '</td><td>' + esc(s.blocks) + '</td><td class="r">' + fmt(num(s.holesCount)) + '</td><td class="r">' + (num(s.redrillCount) ? '<span class="tag">' + fmt(num(s.redrillCount)) + " / " + fmt(num(s.metersRedrill), 1) + "</span>" : "") + '</td><td class="r"><b>' + fmt(m, 1) + '</b></td><td class="r">' + hm(num(s.drillMinutes)) + '</td><td class="r">' + (num(s.drillMinutes) ? fmt(mph, 1) : "—") + '</td><td class="r">' + (num(s.downtimeMinutes) ? hm(num(s.downtimeMinutes)) : "") + '</td><td>' + (s.replacements || []).map(r => esc(TOOLS[r.tool] || r.tool)).join(", ") + "</td></tr>";
     if (openShift === s.shiftId) {
       h += '<tr class="detail"><td colspan="12"><div class="cols"><div><b>Скважины</b><table class="pv"><tr><th>№</th><th class="r">м</th><th class="r">мин</th><th>Прим.</th></tr>' +
-        (s.holes || []).map(x => "<tr><td>" + esc(x.n) + (x.redrill ? ' <span class="tag">перебур' + (x.replacesHole ? " вм. №" + esc(x.replacesHole) : "") + "</span>" : "") + '</td><td class="r">' + fmt(num(x.depth), 2) + '</td><td class="r">' + fmt(num(x.minutes)) + "</td><td>" + esc(x.note || "") + "</td></tr>").join("") + "</table></div>" +
+        holeRowsHtml(s) + "</table></div>" +
         '<div><b>Простои</b><br>' + ((s.downtimes || []).length ? (s.downtimes || []).map(d => esc(d.reason) + ": " + fmt(num(d.minutes)) + " мин" + (d.from && d.to ? " (" + esc(d.from) + "–" + esc(d.to) + ")" : "") + (d.note ? " — " + esc(d.note) : "")).join("<br>") : "нет") +
         '<br><br><b>Замены</b><br>' + ((s.replacements || []).length ? (s.replacements || []).map(r => esc(TOOLS[r.tool] || r.tool) + (r.model ? " " + esc(r.model) : "") + (r.atHole ? ", скв. №" + esc(r.atHole) : ", начало смены")).join("<br>") : "нет") +
         (s.note ? "<br><br><b>Примечание</b><br>" + esc(s.note) : "") + '<div class="note">Сдана: ' + esc(s.createdAt || "") + (s.updatedAt ? " · исправлена: " + esc(s.updatedAt) : "") + '</div></div></div>' +
@@ -756,7 +801,7 @@ function renderBlkDet() {
     (S.byEmp.length ? S.byEmp.map(x => "<tr><td>" + esc(x.key) + '</td><td class="r">' + x.holes + '</td><td class="r">' + fmt(x.meters, 1) + "</td></tr>").join("") : '<tr><td colspan="3" style="color:#64748B">Фактов пока нет</td></tr>') + "</table></div></div>";
   h += '<div class="note">Факт идёт из смен буровиков по блоку и номеру скважины (журнал, загруженный из Excel, номеров скважин не содержит и сюда не входит). Процент считается по проектным метрам пробуренных скважин; перебур и отклонение глубины показаны отдельно. Прогноз — оценка по среднему темпу за сутки бурения.</div>';
   h += '<h3 style="margin-top:14px">Схема блока</h3><div class="note"><span class="tag g">пробурена</span> <span class="tag">не пробурена — серая</span> <span class="tag r">разрушена, заменена</span></div><div style="max-width:900px">' + BP.planSvg(holes, { labels: true }) + "</div>";
-  if (S.deviations.length) h += '<h3 style="margin-top:14px">Отклонения глубины от проекта (фиксируются как комментарий, порога нет)</h3><div class="scroll" style="max-height:260px"><table class="pv"><tr><th>№</th><th>Ряд</th><th class="r">Проект, м</th><th class="r">Факт, м</th><th class="r">Откл., м</th><th>Дата</th><th>Станок</th></tr>' +
+  if (S.deviations.length) h += '<h3 style="margin-top:14px">Отклонения глубины от проекта более 20 см (фиксируются как комментарий)</h3><div class="scroll" style="max-height:260px"><table class="pv"><tr><th>№</th><th>Ряд</th><th class="r">Проект, м</th><th class="r">Факт, м</th><th class="r">Откл., м</th><th>Дата</th><th>Станок</th></tr>' +
     S.deviations.map(x => "<tr><td>" + esc(x.hole) + "</td><td>" + x.row + '</td><td class="r">' + fmt(x.plan, 2) + '</td><td class="r">' + fmt(x.fact, 2) + '</td><td class="r">' + (x.diff > 0 ? "+" : "") + fmt(x.diff, 2) + "</td><td>" + (x.date ? ddmmyyyy(x.date) : "") + "</td><td>" + esc(x.rig) + "</td></tr>").join("") + "</table></div>";
   h += "</div>";
   box.innerHTML = h;
@@ -786,6 +831,38 @@ function exportBlk(meta, res) {
 }
 
 // ═════════ Инструмент ═════════
+// Часы бурения по инструменту считаются с нуля по всей истории станка в системе (минуты бурения скважин, включая перебур),
+// поэтому не зависят от выбранного периода. Метры — как раньше: счётчик журнала + смены периода.
+let THIST = null, THIST_P = null;
+function loadToolHist() {
+  if (THIST_P) return THIST_P;
+  THIST_P = (async () => {
+    try {
+      const data = await fetch(CFG.SHEET_URL + "?action=getDrillShifts&from=2024-01-01&to=" + todayIso()).then(r => r.json());
+      if (!Array.isArray(data)) throw new Error(data && data.error ? data.error : "ответ сервера не распознан");
+      THIST = { list: data.map(s => Object.assign({}, s, { smena: Number(s.smena) })), err: "" };
+    } catch (e) { THIST = { list: [], err: e.message }; }
+  })();
+  return THIST_P;
+}
+function toolHours(rig, to) {
+  if (!THIST || THIST.err) return null;
+  const mine = THIST.list.filter(s => s.equipmentId === rig && s.date && s.date <= to);
+  const zero = {}; TOOL_KEYS.forEach(k => { zero[k] = 0; });
+  if (!mine.length) return { end: zero, rem: [] };
+  const first = mine.reduce((m, s) => s.date < m ? s.date : m, mine[0].date);
+  const J = buildJournal(rig, mine, first, to, null);
+  return { end: J.endH, rem: J.removals };
+}
+// Часы снятого инструмента берутся из прогона по всей истории: замены сопоставляются по станку, дате, смене, инструменту и порядку
+function attachHours(rem, to) {
+  const by = {}, key = x => x.rig + "|" + x.date + "|" + x.smena + "|" + x.tool;
+  Array.from(new Set(rem.filter(x => x.src !== "journal").map(x => x.rig))).forEach(r => {
+    const th = toolHours(r, to); if (!th) return;
+    th.rem.forEach(x => { (by[key(x)] = by[key(x)] || []).push(x.hours); });
+  });
+  rem.forEach(x => { if (x.src === "journal") { x.hours = null; return; } const a = by[key(x)]; x.hours = a && a.length ? a.shift() : null; });
+}
 function renderTools() {
   const rigs = $("fRig").value ? [$("fRig").value] : RIGS.filter(r => SHIFTS.some(s => s.equipmentId === r) || SEEDS[r]);
   const from = $("fFrom").value, to = $("fTo").value;
@@ -795,11 +872,15 @@ function renderTools() {
   const sysKey = {}; rem.forEach(x => { sysKey[x.rig + "|" + x.date + "|" + x.smena + "|" + x.tool] = 1; });
   JREPL.filter(x => x.date >= from && x.date <= to && (!$("fRig").value || x.rig === $("fRig").value) && !sysKey[x.rig + "|" + x.date + "|" + x.smena + "|" + x.tool])
     .forEach(x => rem.push({ rig: x.rig, tool: x.tool, date: x.date, smena: x.smena, life: x.counter, newModel: x.model, src: "journal" }));
-  h += '<div class="card"><h3>Замены инструмента за период</h3><div class="note">Наработка снятого инструмента = счётчик на момент замены (из журнала или начального значения) + метры до скважины замены. Для строк «журнал» в колонке наработки стоит значение счётчика из вашего журнала в строке замены. Без начального счётчика наработка считается только с начала периода.</div><div class="scroll"><table><tr><th>Дата</th><th>Смена</th><th>Станок</th><th>Инструмент</th><th class="r">Наработка снятого, м</th><th>Поставлен</th></tr>';
-  h += rem.length ? rem.sort((a, b) => a.date === b.date ? a.smena - b.smena : (a.date < b.date ? -1 : 1)).map(x => "<tr><td>" + ddmmyyyy(x.date) + "</td><td>" + (x.smena === 1 ? "Ночь" : x.smena === 2 ? "День" : "—") + "</td><td><b>" + esc(x.rig) + "</b>" + (x.src === "journal" ? ' <span class="tag g">журнал</span>' : "") + "</td><td>" + esc(TOOLS[x.tool]) + '</td><td class="r"><b>' + fmt(x.life, 1) + "</b></td><td>" + esc(x.newModel) + "</td></tr>").join("") : '<tr><td colspan="6" style="color:#64748B">Замен за период нет</td></tr>';
+  if (!THIST) loadToolHist().then(() => { if (curTab === "tools") renderTools(); });
+  attachHours(rem, to);
+  const hv = x => x.hours != null ? fmt(x.hours, 1) : (THIST ? "—" : "…");
+  if (THIST && THIST.err) h += '<div class="warnbox">Часы бурения не посчитаны: не удалось загрузить историю смен (' + esc(THIST.err) + "). Нажмите «Обновить».</div>";
+  h += '<div class="card"><h3>Замены инструмента за период</h3><div class="note">Наработка снятого инструмента в метрах = счётчик на момент замены (из журнала или начального значения) + метры до скважины замены. Для строк «журнал» в колонке метров стоит значение счётчика из вашего журнала в строке замены. Без начального счётчика метры считаются только с начала периода.<br>Часы — время бурения скважин (сумма минут по скважинам, включая перебур) с нуля, с первой смены станка в системе; не зависят от выбранного периода. Для строк «журнал» часов нет.</div><div class="scroll"><table><tr><th>Дата</th><th>Смена</th><th>Станок</th><th>Инструмент</th><th class="r">Наработка снятого, м</th><th class="r">Наработка снятого, ч</th><th>Поставлен</th></tr>';
+  h += rem.length ? rem.sort((a, b) => a.date === b.date ? a.smena - b.smena : (a.date < b.date ? -1 : 1)).map(x => "<tr><td>" + ddmmyyyy(x.date) + "</td><td>" + (x.smena === 1 ? "Ночь" : x.smena === 2 ? "День" : "—") + "</td><td><b>" + esc(x.rig) + "</b>" + (x.src === "journal" ? ' <span class="tag g">журнал</span>' : "") + "</td><td>" + esc(TOOLS[x.tool]) + '</td><td class="r"><b>' + fmt(x.life, 1) + '</b></td><td class="r"><b>' + hv(x) + "</b></td><td>" + esc(x.newModel) + "</td></tr>").join("") : '<tr><td colspan="7" style="color:#64748B">Замен за период нет</td></tr>';
   h += "</table></div></div>";
-  h += '<div class="card"><h3>Наработка на конец периода</h3><div class="scroll"><table><tr><th>Станок</th>' + TOOL_KEYS.map(k => '<th class="r">' + esc(TOOLS[k]) + ", м</th>").join("") + "<th>Журнал учтён по</th></tr>";
-  rigs.forEach(r => { const e = buildJournal(r, SHIFTS, from, to, SEEDS[r]).end, sd = SEEDS[r]; h += "<tr><td><b>" + esc(r) + "</b></td>" + TOOL_KEYS.map(k => '<td class="r">' + fmt(e[k], 1) + "</td>").join("") + "<td>" + (sd && sd.asOf ? ddmmyyyy(sd.asOf) : '<span class="tag r">не задан</span>') + "</td></tr>"; });
+  h += '<div class="card"><h3>Наработка на конец периода</h3><div class="note">В ячейке: метры / часы бурения.</div><div class="scroll"><table><tr><th>Станок</th>' + TOOL_KEYS.map(k => '<th class="r">' + esc(TOOLS[k]) + ", м / ч</th>").join("") + "<th>Журнал учтён по</th></tr>";
+  rigs.forEach(r => { const e = buildJournal(r, SHIFTS, from, to, SEEDS[r]).end, sd = SEEDS[r], th = toolHours(r, to); h += "<tr><td><b>" + esc(r) + "</b></td>" + TOOL_KEYS.map(k => '<td class="r">' + fmt(e[k], 1) + " / " + (th ? fmt(th.end[k], 1) : (THIST ? "—" : "…")) + "</td>").join("") + "<td>" + (sd && sd.asOf ? ddmmyyyy(sd.asOf) : '<span class="tag r">не задан</span>') + "</td></tr>"; });
   h += "</table></div></div>";
   $("v-tools").innerHTML = h;
 }
@@ -833,7 +914,7 @@ function renderJournal() {
     '<div><label style="font-size:11px;font-weight:700;color:#64748B">Журнал заполнен по дату</label><input type="date" data-seed="asOf" value="' + esc(sd.asOf || "") + '"></div></div>';
   h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><label class="btn btn-dark" style="cursor:pointer">Загрузить журнал (.xlsx) — взять счётчики<input type="file" id="fJournal" accept=".xlsx,.xlsm" class="hidden"></label>' +
     '<button class="btn btn-gold" id="btnCopyAll">Копировать A–U</button><button class="btn btn-gold" id="btnCopyData">Копировать F–U (без даты, оператора, блока)</button><button class="btn btn-dark" id="btnXlsx">Скачать Excel (все станки)</button></div>';
-  h += '<div class="note">Копирование — табличный текст: вставьте в лист ' + esc(rigNo(jRig)) + ' вашего журнала в первую строку периода. Строки идут по порядку «дата, смена 1, смена 2» (как в журнале). Числа с запятой, K — значение (в журнале у вас формула).<br>Проходка инструмента считается в этом же порядке.</div>';
+  h += '<div class="note">Копирование — табличный текст: вставьте в лист ' + esc(rigNo(jRig)) + ' вашего журнала в первую строку периода. Строки идут по порядку «дата, смена 1, смена 2» (как в журнале). Числа с запятой, K — значение (в журнале у вас формула).<br>Проходка инструмента считается в этом же порядке. Если смена бурила на двух блоках (перегон), на каждый блок идёт отдельная строка.</div>';
   h += '<div class="scroll"><table class="pv"><tr>' + headFor(jRig).map(x => "<th>" + esc(x) + "</th>").join("") + "</tr>" +
     J.rows.map(r => "<tr" + (r.hasData ? "" : ' class="miss"') + ">" + cellsFor(jRig, r.cells).map((v, i) => "<td" + (typeof v === "number" ? ' class="r"' : "") + ">" + (i === 0 ? ddmmyyyy(r.date) : esc(v)) + "</td>").join("") + "</tr>").join("") + "</table></div></div>";
   $("v-journal").innerHTML = h;
@@ -1116,8 +1197,9 @@ function readJournal(file) {
   fr.readAsArrayBuffer(file);
 }
 
-function exportXlsx(rigs) {
+async function exportXlsx(rigs) {
   const from = $("fFrom").value, to = $("fTo").value;
+  await loadToolHist();
   const wb = XLSX.utils.book_new(); let allRem = [];
   rigs.forEach(r => {
     const J = buildJournal(r, SHIFTS, from, to, SEEDS[r]);
@@ -1127,7 +1209,8 @@ function exportXlsx(rigs) {
     ws["!cols"] = JOURNAL_HEAD.map((h, i) => ({ wch: i === 2 || i === 3 ? 18 : 13 }));
     XLSX.utils.book_append_sheet(wb, ws, rigNo(r)); allRem = allRem.concat(J.removals);
   });
-  const remAoa = [["Дата", "Смена", "Станок", "Инструмент", "Наработка снятого, м", "Поставлен (модель)", "Диаметр"]].concat(allRem.map(x => [xlDate(x.date), x.smena, x.rig, TOOLS[x.tool], x.life, x.newModel, x.diameter]));
+  attachHours(allRem, to);
+  const remAoa = [["Дата", "Смена", "Станок", "Инструмент", "Наработка снятого, м", "Наработка снятого, ч", "Поставлен (модель)", "Диаметр"]].concat(allRem.map(x => [xlDate(x.date), x.smena, x.rig, TOOLS[x.tool], x.life, x.hours != null ? x.hours : "", x.newModel, x.diameter]));
   const wr = XLSX.utils.aoa_to_sheet(remAoa); for (let i = 1; i < remAoa.length; i++) { const c = wr["A" + (i + 1)]; if (c) c.z = "dd.mm.yyyy"; }
   XLSX.utils.book_append_sheet(wb, wr, "Замены");
   const dtAoa = [["Дата", "Смена", "Станок", "Оператор", "Причина", "Минут", "С", "До", "Комментарий", "Группа"]];

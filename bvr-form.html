@@ -248,7 +248,7 @@ function payloadOf(s) {
     clientId: s.clientId, equipmentId: EQ_ID, date: s.date, smena: s.smena,
     empId: s.emp ? s.emp.id : "", empName: s.emp ? s.emp.name : "",
     diameter: s.diameter, blocks: blocks,
-    holes: s.holes.map(x => ({ n: x.n, depth: num(x.depth), minutes: num(x.minutes), redrill: !!x.redrill, replacesHole: x.replacesHole || "", block: x.block || "", note: x.note || "", row: x.row || 0, planDepth: x.planDepth || 0 })),
+    holes: s.holes.map(x => ({ n: x.n, depth: num(x.depth), minutes: num(x.minutes), redrill: !!x.redrill, replacesHole: x.replacesHole || "", block: x.block || "", note: devNote(x.note || ""), row: x.row || 0, planDepth: x.planDepth || 0 })),
     downtimes: s.downtimes.map(x => ({ reason: x.reason, minutes: num(x.minutes), from: x.from || "", to: x.to || "", note: x.note || "" })),
     replacements: s.replacements.map(x => ({ tool: x.tool, model: x.model || "", atHole: x.atHole || "", note: x.note || "" })),
     note: s.note || "",
@@ -384,12 +384,22 @@ function renderHoles() {
   $("holesCnt").textContent = S.holes.length ? S.holes.length + " шт" : "";
   const l = $("holesList");
   if (!S.holes.length) { l.innerHTML = '<div class="empty">Скважин пока нет</div>'; }
-  else l.innerHTML = S.holes.map((h, i) =>
-    '<div class="item' + (i === editIdx ? " edit" : "") + '" data-i="' + i + '"><span class="n">' + esc(h.n || "—") + '</span>' +
-    '<span class="main"><b>' + fmt(num(h.depth), 2) + ' м</b>, ' + fmt(num(h.minutes), 0) + ' мин' +
-    (h.redrill ? '<span class="tag">перебур' + (h.replacesHole ? ' вместо №' + esc(h.replacesHole) : "") + '</span>' : "") +
-    '<div class="sub">' + (h.block && blocksList().length > 1 ? "блок " + esc(h.block) + (h.note ? " · " : "") : "") + esc(h.note || "") + '</div></span>' +
-    '<button class="x" data-del="' + i + '" aria-label="Удалить">×</button></div>').join("");
+  else {
+    // Скважины разных блоков (перегон) показываются отдельными группами с итогом метров по блоку
+    const multi = blocksList().length > 1, bTot = {};
+    S.holes.forEach(h => { const b = h.block || ""; bTot[b] = (bTot[b] || 0) + num(h.depth); });
+    let prevB = null;
+    l.innerHTML = S.holes.map((h, i) => {
+      const b = h.block || "";
+      const head = (multi && b !== prevB) ? '<div style="font-weight:700;margin:10px 0 4px">' + (b ? "Блок " + esc(b) : "Блок не указан") + " — " + fmt(bTot[b], 2) + " м</div>" : "";
+      prevB = b;
+      return head + '<div class="item' + (i === editIdx ? " edit" : "") + '" data-i="' + i + '"><span class="n">' + esc(h.n || "—") + '</span>' +
+        '<span class="main"><b>' + fmt(num(h.depth), 2) + ' м</b>, ' + fmt(num(h.minutes), 0) + ' мин' +
+        (h.redrill ? '<span class="tag">перебур' + (h.replacesHole ? ' вместо №' + esc(h.replacesHole) : "") + '</span>' : "") +
+        '<div class="sub">' + esc(devNote(h.note || "")) + '</div></span>' +
+        '<button class="x" data-del="' + i + '" aria-label="Удалить">×</button></div>';
+    }).join("");
+  }
   l.querySelectorAll(".item").forEach(el => el.onclick = e => {
     if (e.target.dataset.del !== undefined) return;
     startEditHole(Number(el.dataset.i));
@@ -526,6 +536,15 @@ const K_BLOCKS = "bvr.blocks", K_PLAN = b => "bvr.plan." + b;
 const normN = v => { const s = String(v == null ? "" : v).trim(); return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s; };
 const ddmm = iso => iso ? String(iso).slice(8, 10) + "." + String(iso).slice(5, 7) : "";
 const DEV_RE = /\s*\[откл\. от проекта[^\]]*\]\s*$/;
+// Порог фиксации отклонения глубины от проекта — 20 см (решение 01.12.2026)
+function devMin() { return 0.2; }
+// Комментарий об отклонении не больше порога (в т.ч. в ранее начатых черновиках) скрывается и не уходит на сервер
+function devNote(note) {
+  return String(note == null ? "" : note).replace(/\s*\[откл\. от проекта\s*([^\]]*?)\s*м,\s*проект[^\]]*\]/g, function (all, v) {
+    const x = parseFloat(String(v).replace(/[−–]/g, "-").replace(/[\s\u00a0]/g, "").replace(",", "."));
+    return isFinite(x) && Math.abs(x) <= devMin() + 1e-9 ? "" : all;
+  }).trim();
+}
 function curBlock() { const bl = blocksList(); return bl.length > 1 ? $("hBlock").value : (bl[0] || ""); }
 function planInfo(n) { const block = curBlock(), res = PLANS[block] || null, key = normN(n); return { block: block, res: res, h: (res && key) ? (res.holes.find(x => x.hole === key) || null) : null }; }
 // Статус с учётом скважин этой, ещё не сданной смены
@@ -539,7 +558,7 @@ function planStatus(block) { const L = planLocal(block); return h => (h.replaced
 function ownFact(h) { return !!EDIT_ID && h.rig === EQ_ID && h.date === S.date && Number(h.smena) === Number(S.smena); }
 function withDev(note, fact, plan) {
   const base = String(note || "").replace(DEV_RE, "").trim(), diff = Math.round((fact - num(plan)) * 100) / 100;
-  if (diff === 0) return base;
+  if (Math.abs(diff) <= devMin() + 1e-9) return base;   // отклонение до 20 см включительно не фиксируем
   return (base ? base + " " : "") + "[откл. от проекта " + (diff > 0 ? "+" : "") + fmt(diff, 2) + " м, проект " + fmt(num(plan), 2) + " м]";
 }
 
