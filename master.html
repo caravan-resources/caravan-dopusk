@@ -258,6 +258,44 @@ function escapeHtml(str) {
 }
 
 let DATA = { equipment: [], employees: [], shiftAssignments: [], fuel: [], checklistStats: null, personnelEvents: [], training: [] };
+
+// ── Литры заправки: потерянная запятая (46688 вместо 466,88) ─────────────────────────────
+// Объём бака по модели техники, л. Для моделей, которых здесь нет, проверка не выполняется — добавлять по мере уточнения.
+// Та же таблица в checklist.html, instructor.html и master.html.
+const TANK_L_BY_MODEL = { "SANY SKT115S": 530 };
+function tankLitersOfModel(model) {
+  const m = String(model || "").trim().toUpperCase(); if (!m) return null;
+  for (const k in TANK_L_BY_MODEL) if (k.toUpperCase() === m) return TANK_L_BY_MODEL[k];
+  return null;
+}
+// Целое значение больше бака, которое при делении на 100 помещается в бак, а при делении на 10 — нет, считаем введённым без запятой.
+// Остальные значения больше бака не правим, а только помечаем. Исходное значение хранится в litersRaw; таблицу не меняем.
+function normalizeFuelLiters(fuel, equipment) {
+  if (!Array.isArray(fuel)) return;
+  const tankById = {};
+  (equipment || []).forEach(e => { const t = e && tankLitersOfModel(e.model); if (t) tankById[String(e.equipmentId)] = t; });
+  fuel.forEach(f => {
+    if (!f || typeof f !== "object") return;
+    if (f.litersRaw === undefined) f.litersRaw = f.amountLiters;
+    f.amountLiters = f.litersRaw; delete f.litersFixed; delete f.litersOver;
+    const tank = tankById[String(f.equipmentId)], raw = Number(f.litersRaw);
+    if (!tank || !isFinite(raw) || raw <= tank) return;
+    if (Number.isInteger(raw) && raw / 100 <= tank && raw / 10 > tank) { f.amountLiters = raw / 100; f.litersFixed = true; }
+    else f.litersOver = true;
+  });
+}
+function fuelMark(f) {
+  if (f && f.litersFixed) return ` <span title="В таблице записано ${f.litersRaw}: запятая потеряна, значение исправлено автоматически. Проверьте." style="font-size:10px;font-weight:600;color:#a15c00">авто, было ${f.litersRaw}</span>`;
+  if (f && f.litersOver) return ` <span title="Больше объёма бака — проверьте ввод" style="font-size:10px;font-weight:600;color:var(--red)">больше бака</span>`;
+  return "";
+}
+(function () {   // нормализация срабатывает при любой записи DATA.fuel / DATA.equipment, места присваивания не меняются
+  let _fuel = DATA.fuel, _equipment = DATA.equipment;
+  Object.defineProperty(DATA, "fuel", { enumerable: true, configurable: true, get() { return _fuel; }, set(v) { _fuel = v; normalizeFuelLiters(_fuel, _equipment); } });
+  Object.defineProperty(DATA, "equipment", { enumerable: true, configurable: true, get() { return _equipment; }, set(v) { _equipment = v; normalizeFuelLiters(_fuel, _equipment); } });
+  normalizeFuelLiters(_fuel, _equipment);
+})();
+
 let CURRENT_SITE = "Алмалы";
 let CURRENT_VAHTA = "Вахта-1";
 // Какая вахта реально сейчас на площадке — по участку. Раньше выбор
@@ -1056,7 +1094,7 @@ function renderFuel() {
       const d = new Date(f.date);
       const dateStr = isNaN(d) ? f.date : d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
       return `<tr><td>${label}</td><td>${dateStr}</td><td>${escapeHtml(f.empName||"—")}</td>
-        <td style="text-align:right;font-weight:700">${f.amountLiters}</td></tr>`;
+        <td style="text-align:right;font-weight:700">${f.amountLiters}${fuelMark(f)}</td></tr>`;
     }).join("")}</tbody>
   </table></div>` + (records.length>80 ? `<div style="text-align:center;color:var(--gray);font-size:12px;padding-top:10px">Показаны последние 80 из ${records.length}</div>` : "");
 
@@ -1410,6 +1448,7 @@ function shiftReportRows(equipmentIds, start, end) {
       // Для легкового транспорта и автобуса в поле «Моточасы» обычно пробег — часы и л/ч не считаем.
       const isCar = /Легков|Автобус/i.test(eq.type || "");
       const notes = [];
+      refuelRecs.forEach(f => { const q = f.src || {}; if (q.litersFixed) notes.push(`заправка в таблице ${q.litersRaw} л — запятая потеряна, принято ${q.amountLiters} л: подтвердите в «Исправить»`); else if (q.litersOver) notes.push(`заправка ${q.litersRaw} л больше бака — проверьте ввод`); });
       const oldRow = a.date.getTime() < RULES_STRICT_FROM_MS;   // данные до 02.11.2026 — приблизительные, показываем только явные завышения
       let hours = null;
       if (!isCar && mh1 != null && a.mh != null) {
@@ -1654,7 +1693,7 @@ async function renderFuelEquipmentHistoryM() {
           <td>${dateStr}</td>
           <td>${shift === "День" ? "☀ день" : shift === "Ночь" ? "🌙 ночь" : "—"}</td>
           <td>${escapeHtml(f.empName||"—")}</td>
-          <td><b>${Number(f.amountLiters)||0} л</b></td>
+          <td><b>${Number(f.amountLiters)||0} л</b>${fuelMark(f)}</td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>
@@ -1846,7 +1885,7 @@ function renderFuelTypeFilterM() {
           <td>${dateStr}</td>
           <td>${shift === "День" ? "☀ день" : shift === "Ночь" ? "🌙 ночь" : "—"}</td>
           <td>${escapeHtml(f.empName||"—")}</td>
-          <td><b>${Number(f.amountLiters)||0} л</b></td>
+          <td><b>${Number(f.amountLiters)||0} л</b>${fuelMark(f)}</td>
         </tr>`;
       }).join("")}</tbody>
     </table></div>
@@ -1974,7 +2013,7 @@ function openShiftFix(eq, atMs) {
   SHIFT_FIX_CTX.orig["dt_" + row.recId] = dtVal(row.at, "d") + "T" + dtVal(row.at, "t");
   if (row.nextRecId && row.nextAt) SHIFT_FIX_CTX.orig["dt_" + row.nextRecId] = dtVal(row.nextAt, "d") + "T" + dtVal(row.nextAt, "t");
   if (row.nextRecId) { SHIFT_FIX_CTX.orig["mh_" + row.nextRecId] = row.mh1; SHIFT_FIX_CTX.orig["lv_" + row.nextRecId] = row.level1; SHIFT_FIX_CTX.orig["od_" + row.nextRecId] = row.odo1; }
-  fuel.forEach(x => { SHIFT_FIX_CTX.orig["fl_" + x.f.recordId] = Number(x.f.amountLiters); });
+  fuel.forEach(x => { SHIFT_FIX_CTX.orig["fl_" + x.f.recordId] = Number(x.f.litersRaw !== undefined ? x.f.litersRaw : x.f.amountLiters); });
   const by = (() => { try { return localStorage.getItem("operbaza.corrBy") || ""; } catch (e) { return ""; } })();
   const addFuelBlock = (sfx, title) => `
     <div style="border:1px dashed var(--border);border-radius:8px;padding:8px 10px;margin-top:${sfx ? 6 : 8}px">
