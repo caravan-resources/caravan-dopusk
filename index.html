@@ -1078,7 +1078,20 @@ function finishTest(expired=false) {
 
   // Сохранение локально
   state.history.unshift(result);
-  localStorage.setItem("cr_results", JSON.stringify(state.history.slice(0,50)));
+  // Локальная история — только удобство. Если хранилище браузера переполнено
+  // (QuotaExceededError), это НЕ должно мешать отправке результата в Sheets:
+  // раньше исключение обрывало finishTest до saveResultToSheets, и кнопка
+  // «Завершить» молча ничего не делала.
+  try {
+    localStorage.setItem("cr_results", JSON.stringify(state.history.slice(0,50)));
+  } catch (e1) {
+    try {
+      localStorage.setItem("cr_results", JSON.stringify(state.history.slice(0,5)));
+    } catch (e2) {
+      try { localStorage.removeItem("cr_results"); } catch (e3) {}
+      console.log("localStorage недоступен, локальная история не сохранена:", e2);
+    }
+  }
 
   // Отправка в Sheets
   if (CFG.SHEET_URL) saveResultToSheets(result);
