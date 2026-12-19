@@ -262,10 +262,11 @@ let DATA = { equipment: [], employees: [], shiftAssignments: [], fuel: [], check
 // ── Литры заправки: потерянная запятая (46688 вместо 466,88) ─────────────────────────────
 // Объём бака по модели техники, л. Для моделей, которых здесь нет, проверка не выполняется — добавлять по мере уточнения.
 // Та же таблица в checklist.html, instructor.html и master.html.
-const TANK_L_BY_MODEL = { "SANY SKT115S": 530 };
+// Ключ модели (без регистра, пробелов и дефисов, вхождение в название) -> объём бака, л.
+const TANK_L_BY_MODEL = [["skt115s",530],["tonly",710],["ex1200",1500],["zx470",700],["ex870",1100]];
 function tankLitersOfModel(model) {
-  const m = String(model || "").trim().toUpperCase(); if (!m) return null;
-  for (const k in TANK_L_BY_MODEL) if (k.toUpperCase() === m) return TANK_L_BY_MODEL[k];
+  const m = String(model || "").toLowerCase().replace(/[^a-z0-9а-яё]/g, ""); if (!m) return null;
+  for (const [k, v] of TANK_L_BY_MODEL) if (m.indexOf(k) >= 0) return v;
   return null;
 }
 // Целое значение больше бака, которое при делении на 100 помещается в бак, а при делении на 10 — нет, считаем введённым без запятой.
