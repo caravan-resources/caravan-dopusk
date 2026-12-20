@@ -1,5 +1,5 @@
 /* Service worker Опербазы: страница открывается без связи + очередь отправляется сама.
-   1) Страницы checklist.html, bvr-form.html и outbox.js кэшируются: после первого открытия
+   1) Страницы checklist.html, bvr-form.html, outbox.js и gps-compress.js кэшируются: после первого открытия
       со связью QR-ссылка открывается и в зоне без связи. Онлайн всегда берётся свежая версия
       (сеть в приоритете, при слабой связи через 4 с отдаётся копия из памяти).
    2) Background Sync (Chrome на Android): если запись осталась в очереди, а страницу закрыли,
@@ -7,8 +7,8 @@
       уйдёт при следующем открытии страницы. */
 importScripts("outbox.js");
 
-const CACHE = "operbaza-offline-v1";
-const FILES = ["checklist.html", "bvr-form.html", "outbox.js", "bvr-plan.js"];
+const CACHE = "operbaza-offline-v2";
+const FILES = ["checklist.html", "bvr-form.html", "outbox.js", "bvr-plan.js", "gps-compress.js"];
 const SHEET_URL = "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec";
 
 self.addEventListener("install", e => {
