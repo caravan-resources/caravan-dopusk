@@ -712,7 +712,9 @@ function openEmployee(id) {
           ${fld("Дата выдачи", "eLicDate", e.licenseDate, "date")}
           ${fld("Категории", "eCats", e.licenseCats, "text", 'placeholder="B, C"')}
           ${fld("Стаж, лет", "eYears", e.drivingYears, "number", 'min="0"')}
-          <div class="fld"><label>Пикап</label><input type="text" id="ePickup" value="${esc(e.pickupModel || "")}" list="pkList">
+          <div class="fld" style="grid-column:1/-1"><label>Тип управляемого автомобиля (галочка в удостоверении)</label>
+            <div class="veh" id="eVeh">${VEHICLE_TYPES.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${String(e.vehicleType || "").split(",").includes(k) ? "checked" : ""}>${l}</label>`).join("")}</div></div>
+          <div class="fld"><label>Марка и модель</label><input type="text" id="ePickup" value="${esc(e.pickupModel || "")}" list="pkList">
             <datalist id="pkList">${BD.PICKUP_MODELS.map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>
           <div class="fld"><label>Статус в базе</label><select id="eStatus">${["Новый", "Активен", "Архив"].map(s => `<option ${s === (e.status || "Активен") ? "selected" : ""}>${s}</option>`).join("")}</select></div>
         </div>
@@ -757,6 +759,7 @@ async function saveEmployee(id) {
     id: id || "", fio: v("eFio").replace(/\s+/g, " "), iin: v("eIin"), birthDate: v("eBirth"), phone: v("ePhone"),
     org: v("eOrg"), position: v("ePos"), dept: v("eDept"), site: v("eSite"), licenseNo: v("eLic"),
     licenseDate: v("eLicDate"), licenseCats: v("eCats"), drivingYears: v("eYears"), pickupModel: v("ePickup"),
+    vehicleType: Array.from(document.querySelectorAll("#eVeh input:checked")).map(i => i.value).join(","),
     status: v("eStatus"), note: v("eNote")
   };
   if (!emp.fio) return toast("Укажите ФИО", true);
@@ -852,7 +855,7 @@ function exportEmployees() {
     const st = trainStatus(e.id);
     return { "ФИО": e.fio, "ИИН": e.iin, "Дата рождения": fmt(e.birthDate), "Телефон": e.phone, "Организация": e.org,
       "Должность": e.position, "Подразделение": e.dept, "Участок": e.site, "№ ВУ": e.licenseNo, "Категории": e.licenseCats,
-      "Стаж": e.drivingYears, "Скан ВУ": e.licenseScanFront ? "есть" : "нет", "Пикап": e.pickupModel, "Статус": e.status, "Обучение": st.label,
+      "Стаж": e.drivingYears, "Скан ВУ": e.licenseScanFront ? "есть" : "нет", "Тип ТС": e.vehicleType, "Модель": e.pickupModel, "Статус": e.status, "Обучение": st.label,
       "№ удостоверения": st.cert ? st.cert.certNo : "", "Действует до": st.cert ? fmt(st.cert.validUntil) : "" };
   });
   const ws = XLSX.utils.json_to_sheet(rows);
@@ -925,8 +928,6 @@ function openTraining(preselect, opts) {
       <div class="fld"><label>Удостоверение</label><select id="trIssue"><option value="1">Выдать тем, кто сдал</option><option value="0">Не выдавать (только запись)</option></select></div>
       <div class="fld"><label>Срок действия</label><input type="text" value="${esc(s.validMonths || 12)} мес." disabled></div>
     </div>
-    <div class="fld" style="margin-top:8px"><label>Отметка на удостоверении</label>
-      <div class="veh" id="trVeh">${VEHICLE_TYPES.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${k === "легковое" ? "checked" : ""}>${l}</label>`).join("")}</div></div>
     <div class="sect">Участники</div>
     <input type="text" id="trPickSearch" placeholder="🔍 Найти и отметить сотрудников" style="width:100%;margin-bottom:6px">
     <div class="pick-list" id="trPickList"></div>
@@ -1013,14 +1014,12 @@ async function saveTraining() {
       checklist: isTheoryOnly ? [] : (i.checklist || []) };
   });
   const issue = document.getElementById("trIssue").value === "1";
-  const veh = Array.from(document.querySelectorAll("#trVeh input:checked")).map(i => i.value).join(",");
-  if (!veh) return toast("Отметьте вид транспорта для удостоверения", true);
   const btn = document.getElementById("trSaveBtn"); btn.disabled = true; btn.textContent = "Сохранение…";
   try {
     const r = await call("saveTraining", {
       empIds: TR_PICKED, perEmp,
       common: { date, kind, hours: document.getElementById("trHours").value, instructor: document.getElementById("trInstr").value.trim(),
-        note: document.getElementById("trNote").value.trim(), issueCert: issue, vehicleTypes: veh, rosterId: TR_ROSTER }
+        note: document.getElementById("trNote").value.trim(), issueCert: issue, rosterId: TR_ROSTER }
     });
     const issued = r.created.filter(c => c.certNo);
     toast(`Записано: ${r.created.length}. Удостоверений выдано: ${issued.length}`);
@@ -1051,8 +1050,7 @@ function editTraining(id) {
       ${fld("№ удостоверения", "etCert", t.certNo)}
       ${fld("Действует до", "etValid", t.validUntil, "date")}
     </div>
-    <div class="fld" style="margin-top:10px"><label>Отметка на удостоверении</label>
-      <div class="veh" id="etVeh">${VEHICLE_TYPES.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${vehList(t).includes(k) ? "checked" : ""}>${l}</label>`).join("")}</div></div>
+
     <div class="fld" style="margin-top:10px"><label>Примечание</label><input type="text" id="etNote" value="${esc(t.note)}"></div>
     <div class="modal-actions">
       <button class="btn red" style="margin-right:auto" onclick="deleteTraining('${esc(id)}')">Удалить запись</button>
@@ -1065,8 +1063,7 @@ async function updateTraining(id) {
   const v = x => document.getElementById(x).value.trim();
   try {
     await call("updateTraining", { record: { id, date: v("etDate"), kind: v("etKind"), hours: v("etHours"), instructor: v("etInstr"),
-      theoryResult: v("etTh"), practiceResult: v("etPr"), certNo: v("etCert"), validUntil: v("etValid"), note: v("etNote"),
-      vehicleTypes: Array.from(document.querySelectorAll("#etVeh input:checked")).map(i => i.value).join(",") || "легковое" } });
+      theoryResult: v("etTh"), practiceResult: v("etPr"), certNo: v("etCert"), validUntil: v("etValid"), note: v("etNote") } });
     toast("Сохранено"); closeModal(); reloadAll();
   } catch (e) { toast(e.message, true); }
 }
@@ -1575,7 +1572,11 @@ function renderCertPreview() {
 }
 
 // Удостоверение по бумажному образцу Caravan Resources (сертификат об окончании курса) + фото
-function vehList(t) { return String(t.vehicleTypes || "легковое").split(",").map(x => x.trim()).filter(Boolean); }
+// Галочка — по типу автомобиля, которым управляет сотрудник (карточка/анкета)
+function vehList(t, e) {
+  const v = (e && e.vehicleType) || t.vehicleTypes || "";
+  return String(v).split(",").map(x => x.trim()).filter(Boolean);
+}
 function shortFio(fio) {
   const p = String(fio || "").trim().split(/\s+/);
   return p.length < 2 ? (p[0] || "") : p[0] + " " + p.slice(1).map(x => x.charAt(0).toUpperCase() + ".").join("");
@@ -1590,7 +1591,7 @@ function siteLine(site) {
 function certCardHTML(t) {
   const e = empById(t.empId) || {};
   const s = DATA.settings || {};
-  const veh = vehList(t);
+  const veh = vehList(t, e);
   const B = "border-bottom:.25mm solid #9CA3AF;";
   const row = (h, html, extra) => `<div style="height:${h}mm;${B}display:flex;align-items:center;justify-content:center;padding:0 1.5mm;overflow:hidden;${extra || ""}">${html}</div>`;
   const photo = e.photoUrl
@@ -1658,6 +1659,8 @@ async function printCerts() {
   if (!sel.length) return toast("Выберите удостоверения", true);
   const noPhoto = sel.filter(t => !(empById(t.empId) || {}).photoUrl).length;
   if (noPhoto && !confirm(`У ${noPhoto} из ${sel.length} нет фото. Печатать с пустым местом под фото?`)) return;
+  const noVeh = sel.filter(t => !vehList(t, empById(t.empId)).length).map(t => t.fio);
+  if (noVeh.length && !confirm(`Не указан тип автомобиля (${noVeh.length}):\n${noVeh.slice(0, 15).join("\n")}\n\nГалочки будут пустыми. Тип задаётся в карточке сотрудника. Печатать так?`)) return;
   let area = document.getElementById("printArea");
   if (area) area.remove();
   area = document.createElement("div");

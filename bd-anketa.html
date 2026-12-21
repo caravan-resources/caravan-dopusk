@@ -98,7 +98,13 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <div class="cats" id="cats"></div>
     <label class="f">Стаж вождения, лет</label>
     <input type="number" id="drivingYears" min="0" max="70" inputmode="numeric">
-    <label class="f">На каком пикапе ездите</label>
+    <label class="f">Тип управляемого автомобиля <span class="req">*</span></label>
+    <div class="cats" id="vehType">
+      <label><input type="checkbox" value="легковое">Легковой (пикап)</label>
+      <label><input type="checkbox" value="грузовое">Грузовой</label>
+      <label><input type="checkbox" value="автобус">Автобус</label>
+    </div>
+    <label class="f">Марка и модель автомобиля</label>
     <input type="text" id="pickupModel" list="pickupList" placeholder="Например: Toyota Hilux">
     <datalist id="pickupList"></datalist>
     <label class="f">Фото водительского удостоверения (лицевая сторона) <span class="req">*</span></label>
@@ -243,10 +249,12 @@ async function submitForm() {
     licenseNo: val("licenseNo"), licenseDate: val("licenseDate"),
     licenseCats: Array.from(document.querySelectorAll("#cats input:checked")).map(i => i.value).join(", "),
     drivingYears: val("drivingYears"), pickupModel: val("pickupModel"),
+    vehicleType: Array.from(document.querySelectorAll("#vehType input:checked")).map(i => i.value).join(","),
     consent: document.getElementById("consent").checked
   };
   if (a.fio.split(" ").length < 2) return showErr("Укажите ФИО полностью");
   if (a.iin.length !== 12) return showErr("ИИН должен состоять из 12 цифр");
+  if (!a.vehicleType) return showErr("Отметьте тип автомобиля, которым управляете");
   if (a.phone.replace(/\D/g, "").length < 10) return showErr("Укажите телефон");
   if (!a.org) return showErr("Выберите организацию");
   if (!a.position) return showErr("Укажите должность");
