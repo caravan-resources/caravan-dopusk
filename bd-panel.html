@@ -138,6 +138,12 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 .lib-item .ic { font-size:24px; }
 .lib-item .tt { font-weight:800; font-size:14px; }
 .lib-item a { color:var(--navy2); }
+.ro-mem { display:flex; gap:8px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--border); font-size:13px; }
+.ro-mem:last-child { border-bottom:none; }
+.ro-mem .n { color:var(--gray); width:22px; text-align:right; font-size:12px; }
+.ro-mem .x { background:var(--redbg); color:var(--red); border:none; border-radius:6px; padding:3px 8px; cursor:pointer; font-weight:800; }
+.veh { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; padding-top:6px; }
+.veh label { display:flex; gap:5px; align-items:center; cursor:pointer; }
 
 .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff;
   padding:11px 18px; border-radius:10px; font-size:13px; z-index:200; display:none; max-width:90%; }
@@ -148,9 +154,11 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 
 @media print {
   body > *:not(#printArea) { display:none !important; }
+  body { background:#fff !important; }
   #printArea { display:grid !important; grid-template-columns:85.6mm 85.6mm; gap:3mm; padding:5mm; background:#fff;
     -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   #printArea.poster { display:block !important; padding:0; }
+  #printArea.roster-sheet { display:block !important; padding:10mm; }
   @page { size:A4 portrait; margin:0; }
 }
 </style>
@@ -184,6 +192,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
     <button data-s="sDash" class="active">📊 Сводка</button>
     <button data-s="sEmp">👥 Сотрудники <span class="cnt" id="newCnt" style="display:none"></span></button>
     <button data-s="sTrain">🎓 Обучение</button>
+    <button data-s="sRoster">📋 Ростеры</button>
     <button data-s="sTests">📝 Тесты</button>
     <button data-s="sCerts">🪪 Удостоверения</button>
     <button data-s="sQr">🔳 QR-коды</button>
@@ -247,6 +256,28 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
           <select id="trKindF"><option value="">Все виды</option></select>
         </div>
         <div class="tbl-wrap"><table class="t" id="trTable"></table></div>
+      </div>
+    </div>
+
+    <!-- ═══ РОСТЕРЫ ═══ -->
+    <div class="screen" id="sRoster">
+      <div class="panel">
+        <div class="panel-title">
+          <span>🗂 Архив ростеров <span class="muted" id="roCount"></span></span>
+          <button class="btn" onclick="openRoster()">+ Новый ростер</button>
+        </div>
+        <div class="muted" style="margin-bottom:12px;line-height:1.5">
+          Как в основной базе: ростер печатается до занятия, участники расписываются, затем подписанный
+          скан (фото или PDF) прикрепляется к ростеру, и по нему оформляется обучение — тогда каждая запись
+          и удостоверение подкреплены документом. Сканы лежат в закрытой папке и открываются только здесь.
+        </div>
+        <div class="filters">
+          <input type="text" id="roSearch" placeholder="🔍 ФИО участника, инструктор, вид…" style="flex:1;min-width:200px">
+          <input type="date" id="roFrom" title="С даты"> <input type="date" id="roTo" title="По дату">
+          <select id="roStatusF"><option value="">Все статусы</option><option>Ожидает скан</option><option>Скан прикреплён</option><option>Проведён</option></select>
+        </div>
+        <div class="tbl-wrap"><table class="t" id="roTable"></table></div>
+        <input type="file" id="roScanFile" accept="image/*,application/pdf" style="display:none">
       </div>
     </div>
 
@@ -375,7 +406,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 // ══════════════════════════════════════════════════════
 const esc = BD.esc, fmt = BD.fmtDate;
 let PIN = "", ROLE = "";
-let DATA = { employees:[], training:[], tests:[], results:[], library:[], settings:{} };
+let DATA = { employees:[], training:[], tests:[], results:[], library:[], rosters:[], settings:{} };
 const certSel = new Set();
 
 const TRAINING_KINDS = ["Полный курс (теория + практика)", "Теоретическое обучение", "Практическое вождение", "Повторное (ежегодное) обучение", "Внеплановое обучение"];
@@ -391,6 +422,8 @@ const PRACTICE_ITEMS = [
   "Остановка и трогание на уклоне",
   "Постановка на стоянку"
 ];
+// Отметки на удостоверении (как в бумажном образце)
+const VEHICLE_TYPES = [["легковое", "Водитель легкового ТС"], ["грузовое", "Водитель грузового ТС"], ["автобус", "Водитель автобуса"]];
 const LIB_TYPES = ["Закон", "Кодекс", "Постановление Правительства", "Приказ", "Инструкция предприятия", "Методичка", "Видео", "Другое"];
 
 // ══════════════════════════════════════════════════════
@@ -453,13 +486,14 @@ async function reloadAll() {
   try {
     const r = await call("getAll");
     DATA = r;
+    if (!DATA.rosters) DATA.rosters = [];
     renderAll();
   } catch (e) { toast(e.message, true); }
 }
 
 function renderAll() {
   fillFilters();
-  renderDash(); renderEmployees(); renderTraining(); renderTests(); renderResults();
+  renderDash(); renderEmployees(); renderTraining(); renderRosters(); renderTests(); renderResults();
   renderCertPick(); renderQr(); renderLib(); renderSettings();
   const n = DATA.employees.filter(e => e.status === "Новый").length;
   const c = document.getElementById("newCnt");
@@ -871,19 +905,28 @@ function checklistBadge(json) {
 }
 
 let TR_PICKED = [];
-function openTraining(preselect) {
+let TR_ROSTER = "";
+// opts (из ростера): { rosterId, date, kind, hours, instructor }
+function openTraining(preselect, opts) {
   TR_PICKED = (preselect || []).map(String);
+  opts = opts || {};
+  TR_ROSTER = opts.rosterId || "";
   const s = DATA.settings || {};
+  const kinds = TRAINING_KINDS.includes(opts.kind) || !opts.kind ? TRAINING_KINDS : [opts.kind].concat(TRAINING_KINDS);
+  const ro = TR_ROSTER ? DATA.rosters.find(r => r.id === TR_ROSTER) : null;
   openModal(`
     <h2>🎓 Провести обучение</h2>
+    ${ro ? `<div class="muted" style="margin:-6px 0 12px">По ростеру от ${fmt(ro.date)}${ro.scanFileId ? " · скан прикреплён" : " · <b style='color:var(--red)'>скан не прикреплён</b>"}</div>` : ""}
     <div class="grid3">
-      <div class="fld"><label>Дата *</label><input type="date" id="trDate" value="${BD.todayIso()}"></div>
-      <div class="fld"><label>Вид обучения</label><select id="trKind">${TRAINING_KINDS.map(k => `<option>${k}</option>`).join("")}</select></div>
-      ${fld("Часов", "trHours", "8", "number", 'min="0" step="0.5"')}
-      ${fld("Инструктор", "trInstr", s.instructorName || "")}
+      <div class="fld"><label>Дата *</label><input type="date" id="trDate" value="${esc(opts.date || BD.todayIso())}"></div>
+      <div class="fld"><label>Вид обучения</label><select id="trKind">${kinds.map(k => `<option ${k === opts.kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+      ${fld("Часов", "trHours", opts.hours || "8", "number", 'min="0" step="0.5"')}
+      ${fld("Инструктор", "trInstr", opts.instructor || s.instructorName || "")}
       <div class="fld"><label>Удостоверение</label><select id="trIssue"><option value="1">Выдать тем, кто сдал</option><option value="0">Не выдавать (только запись)</option></select></div>
       <div class="fld"><label>Срок действия</label><input type="text" value="${esc(s.validMonths || 12)} мес." disabled></div>
     </div>
+    <div class="fld" style="margin-top:8px"><label>Отметка на удостоверении</label>
+      <div class="veh" id="trVeh">${VEHICLE_TYPES.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${k === "легковое" ? "checked" : ""}>${l}</label>`).join("")}</div></div>
     <div class="sect">Участники</div>
     <input type="text" id="trPickSearch" placeholder="🔍 Найти и отметить сотрудников" style="width:100%;margin-bottom:6px">
     <div class="pick-list" id="trPickList"></div>
@@ -970,12 +1013,14 @@ async function saveTraining() {
       checklist: isTheoryOnly ? [] : (i.checklist || []) };
   });
   const issue = document.getElementById("trIssue").value === "1";
+  const veh = Array.from(document.querySelectorAll("#trVeh input:checked")).map(i => i.value).join(",");
+  if (!veh) return toast("Отметьте вид транспорта для удостоверения", true);
   const btn = document.getElementById("trSaveBtn"); btn.disabled = true; btn.textContent = "Сохранение…";
   try {
     const r = await call("saveTraining", {
       empIds: TR_PICKED, perEmp,
       common: { date, kind, hours: document.getElementById("trHours").value, instructor: document.getElementById("trInstr").value.trim(),
-        note: document.getElementById("trNote").value.trim(), issueCert: issue }
+        note: document.getElementById("trNote").value.trim(), issueCert: issue, vehicleTypes: veh, rosterId: TR_ROSTER }
     });
     const issued = r.created.filter(c => c.certNo);
     toast(`Записано: ${r.created.length}. Удостоверений выдано: ${issued.length}`);
@@ -1006,6 +1051,8 @@ function editTraining(id) {
       ${fld("№ удостоверения", "etCert", t.certNo)}
       ${fld("Действует до", "etValid", t.validUntil, "date")}
     </div>
+    <div class="fld" style="margin-top:10px"><label>Отметка на удостоверении</label>
+      <div class="veh" id="etVeh">${VEHICLE_TYPES.map(([k, l]) => `<label><input type="checkbox" value="${k}" ${vehList(t).includes(k) ? "checked" : ""}>${l}</label>`).join("")}</div></div>
     <div class="fld" style="margin-top:10px"><label>Примечание</label><input type="text" id="etNote" value="${esc(t.note)}"></div>
     <div class="modal-actions">
       <button class="btn red" style="margin-right:auto" onclick="deleteTraining('${esc(id)}')">Удалить запись</button>
@@ -1018,7 +1065,8 @@ async function updateTraining(id) {
   const v = x => document.getElementById(x).value.trim();
   try {
     await call("updateTraining", { record: { id, date: v("etDate"), kind: v("etKind"), hours: v("etHours"), instructor: v("etInstr"),
-      theoryResult: v("etTh"), practiceResult: v("etPr"), certNo: v("etCert"), validUntil: v("etValid"), note: v("etNote") } });
+      theoryResult: v("etTh"), practiceResult: v("etPr"), certNo: v("etCert"), validUntil: v("etValid"), note: v("etNote"),
+      vehicleTypes: Array.from(document.querySelectorAll("#etVeh input:checked")).map(i => i.value).join(",") || "легковое" } });
     toast("Сохранено"); closeModal(); reloadAll();
   } catch (e) { toast(e.message, true); }
 }
@@ -1027,6 +1075,294 @@ async function deleteTraining(id) {
   if (!confirm("Удалить запись об обучении? Номер удостоверения повторно не выдаётся.")) return;
   try { await call("deleteTraining", { id }); toast("Удалено"); closeModal(); reloadAll(); }
   catch (e) { toast(e.message, true); }
+}
+
+// ══════════════════════════════════════════════════════
+// РОСТЕРЫ
+// ══════════════════════════════════════════════════════
+function roStatusPill(s) {
+  const cls = s === "Проведён" ? "ok" : s === "Скан прикреплён" ? "new" : "warn";
+  return `<span class="pill ${cls}">${esc(s || "Ожидает скан")}</span>`;
+}
+function normFio(s) { return String(s || "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim(); }
+// Участник, вписанный вручную, но уже заведённый в базу, — находим по ФИО
+function roMemberEmp(m) {
+  if (m.empId) { const e = empById(m.empId); if (e) return e; }
+  const n = normFio(m.fio);
+  const hits = DATA.employees.filter(e => e.status !== "Архив" && normFio(e.fio) === n);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+function filteredRosters() {
+  const q = normFio(document.getElementById("roSearch").value);
+  const from = document.getElementById("roFrom").value, to = document.getElementById("roTo").value;
+  const st = document.getElementById("roStatusF").value;
+  return DATA.rosters.filter(r => {
+    if (from && r.date < from) return false;
+    if (to && r.date > to) return false;
+    if (st && (r.status || "Ожидает скан") !== st) return false;
+    if (q && !normFio(`${r.kind} ${r.instructor} ${r.site} ${r.note} ${(r.members || []).map(m => m.fio).join(" ")}`).includes(q)) return false;
+    return true;
+  }).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+}
+
+function renderRosters() {
+  const list = filteredRosters();
+  document.getElementById("roCount").textContent = DATA.rosters.length ? `· ${DATA.rosters.length}` : "";
+  const t = document.getElementById("roTable");
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">${DATA.rosters.length ? "Ничего не найдено" : "Ростеров пока нет. Нажмите «Новый ростер»."}</td></tr>`; return; }
+  t.innerHTML = `<tr><th>Дата</th><th>Вид обучения</th><th>Участок</th><th>Инструктор</th><th>Участников</th><th>Статус</th><th>Скан</th><th></th></tr>` +
+    list.map(r => {
+      const mem = r.members || [];
+      const notInBase = mem.filter(m => !roMemberEmp(m)).length;
+      return `<tr>
+      <td style="white-space:nowrap"><b>${fmt(r.date)}</b></td>
+      <td>${esc(r.kind || "—")}${r.note ? `<div class="muted">${esc(r.note)}</div>` : ""}</td>
+      <td>${esc(r.site || "—")}</td><td class="muted">${esc(r.instructor || "")}</td>
+      <td>${mem.length}${notInBase ? `<div class="muted" style="color:var(--orange)">не в базе: ${notInBase}</div>` : ""}</td>
+      <td>${roStatusPill(r.status)}</td>
+      <td style="white-space:nowrap">${r.scanFileId
+        ? `<button class="btn ghost sm" data-ro-view="${esc(r.id)}">👁 ${r.scanMime === "application/pdf" ? "PDF" : "Фото"}</button>`
+        : ""} <button class="btn ghost sm" data-ro-up="${esc(r.id)}">${r.scanFileId ? "⟳" : "📎 Прикрепить"}</button></td>
+      <td style="white-space:nowrap;text-align:right">
+        <button class="btn ghost sm" title="Печать" data-ro-print="${esc(r.id)}">🖨</button>
+        ${r.status === "Проведён" ? "" : `<button class="btn sm" data-ro-train="${esc(r.id)}">🎓 Оформить</button>`}
+        <button class="btn ghost sm" title="Изменить" data-ro-edit="${esc(r.id)}">✎</button>
+      </td></tr>`;
+    }).join("");
+  const on = (attr, fn) => t.querySelectorAll(`[data-${attr}]`).forEach(b => b.addEventListener("click", () => fn(b.getAttribute(`data-${attr}`))));
+  on("ro-view", viewRosterScan); on("ro-up", pickRosterScan); on("ro-print", printRoster);
+  on("ro-train", trainFromRoster); on("ro-edit", openRoster);
+}
+["roSearch","roFrom","roTo","roStatusF"].forEach(id =>
+  document.getElementById(id).addEventListener(id === "roSearch" ? "input" : "change", renderRosters));
+
+let RO_MEM = [];
+function openRoster(id) {
+  const r = id ? DATA.rosters.find(x => x.id === id) : null;
+  if (id && !r) return;
+  const s = DATA.settings || {};
+  RO_MEM = r ? (r.members || []).map(m => Object.assign({}, m)) : [];
+  const sites = [...new Set(["Алмалы", "Ашыктас"].concat(DATA.employees.map(e => e.site).filter(Boolean)))];
+  openModal(`
+    <h2>📋 ${r ? "Ростер от " + fmt(r.date) : "Новый ростер"}</h2>
+    <div class="grid3">
+      <div class="fld"><label>Дата занятия *</label><input type="date" id="roDate" value="${esc(r ? r.date : BD.todayIso())}"></div>
+      <div class="fld"><label>Вид обучения</label><input type="text" id="roKind" value="${esc(r ? r.kind : TRAINING_KINDS[0])}" list="roKindList">
+        <datalist id="roKindList">${TRAINING_KINDS.map(k => `<option value="${esc(k)}">`).join("")}</datalist></div>
+      ${fld("Часов", "roHours", r ? r.hours : "8", "number", 'min="0" step="0.5"')}
+      ${fld("Инструктор", "roInstr", r ? r.instructor : (s.instructorName || ""))}
+      <div class="fld"><label>Участок</label><input type="text" id="roSite" value="${esc(r ? r.site : "")}" list="roSiteList">
+        <datalist id="roSiteList">${sites.map(x => `<option value="${esc(x)}">`).join("")}</datalist></div>
+      ${fld("Примечание", "roNote", r ? r.note : "", "text", 'placeholder="например: дневная смена"')}
+    </div>
+    <div class="sect">Добавить из базы модуля</div>
+    <input type="text" id="roPickSearch" placeholder="🔍 Найти сотрудника по ФИО, ИИН, организации" style="width:100%;margin-bottom:6px">
+    <div class="pick-list" id="roPickList" style="max-height:220px"></div>
+    <div class="sect">Вписать вручную <span class="muted" style="text-transform:none">(если человека ещё нет в базе)</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input type="text" id="roManFio" placeholder="ФИО" style="flex:2;min-width:180px">
+      <input type="text" id="roManPos" placeholder="Должность" style="flex:1;min-width:120px">
+      <input type="text" id="roManOrg" placeholder="Организация" style="flex:1;min-width:120px">
+      <button class="btn ghost" onclick="addRosterManual()">+ Добавить</button>
+    </div>
+    <div class="sect">В ростере <span class="muted" style="text-transform:none" id="roMemCnt"></span></div>
+    <div class="pick-list" id="roMemList" style="max-height:none"></div>
+    <div class="modal-actions">
+      ${r ? `<button class="btn red" style="margin-right:auto" onclick="deleteRoster('${esc(r.id)}')">Удалить ростер</button>` : ""}
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn ghost" id="roSavePrint" onclick="saveRoster('${esc(id || "")}', true)">Сохранить и печатать</button>
+      <button class="btn" id="roSaveBtn" onclick="saveRoster('${esc(id || "")}')">Сохранить</button>
+    </div>`, true);
+  document.getElementById("roPickSearch").addEventListener("input", renderRoPick);
+  document.getElementById("roManFio").addEventListener("keydown", e => { if (e.key === "Enter") addRosterManual(); });
+  renderRoPick(); renderRoMem();
+}
+
+function renderRoPick() {
+  const q = document.getElementById("roPickSearch").value.trim().toLowerCase();
+  const inRo = new Set(RO_MEM.map(m => String(m.empId)).filter(Boolean));
+  const list = DATA.employees.filter(e => e.status !== "Архив" && (!q || `${e.fio} ${e.iin} ${e.org}`.toLowerCase().includes(q)))
+    .sort((a, b) => a.fio.localeCompare(b.fio, "ru")).slice(0, 80);
+  const box = document.getElementById("roPickList");
+  box.innerHTML = list.length ? list.map(e => `<label class="pick-row"><input type="checkbox" value="${esc(e.id)}" ${inRo.has(String(e.id)) ? "checked" : ""}>
+      <span style="flex:1"><b>${esc(e.fio)}</b> <span class="muted">${esc(e.org)} · ${esc(e.position)}</span></span>${statusPill(trainStatus(e.id))}</label>`).join("")
+    : `<div class="empty">Не найдено</div>`;
+  box.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
+    if (i.checked) {
+      const e = empById(i.value);
+      if (e && !RO_MEM.some(m => String(m.empId) === String(e.id))) RO_MEM.push({ empId: e.id, fio: e.fio, position: e.position, org: e.org });
+    } else RO_MEM = RO_MEM.filter(m => String(m.empId) !== i.value);
+    renderRoMem();
+  }));
+}
+
+function addRosterManual() {
+  const v = id => document.getElementById(id).value.trim().replace(/\s+/g, " ");
+  const fio = v("roManFio");
+  if (!fio) return toast("Впишите ФИО", true);
+  const m = { empId: "", fio, position: v("roManPos"), org: v("roManOrg") };
+  const e = roMemberEmp(m);
+  if (e) { m.empId = e.id; m.position = m.position || e.position; m.org = m.org || e.org; }
+  if (m.empId && RO_MEM.some(x => String(x.empId) === String(m.empId))) return toast("Уже в ростере", true);
+  RO_MEM.push(m);
+  ["roManFio", "roManPos", "roManOrg"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("roManFio").focus();
+  renderRoMem(); renderRoPick();
+}
+
+function renderRoMem() {
+  document.getElementById("roMemCnt").textContent = RO_MEM.length ? `· ${RO_MEM.length} чел.` : "";
+  const box = document.getElementById("roMemList");
+  box.innerHTML = RO_MEM.length ? RO_MEM.map((m, i) => {
+    const inBase = !!roMemberEmp(m);
+    return `<div class="ro-mem"><span class="n">${i + 1}</span><span style="flex:1"><b>${esc(m.fio)}</b>
+      <span class="muted">${esc([m.position, m.org].filter(Boolean).join(" · "))}</span></span>
+      ${inBase ? `<span class="pill ok">в базе</span>` : `<span class="pill warn">не в базе</span>`}
+      <button class="x" data-i="${i}" title="Убрать">✕</button></div>`;
+  }).join("") : `<div class="empty">Отметьте сотрудников выше или впишите вручную</div>`;
+  box.querySelectorAll(".x").forEach(b => b.addEventListener("click", () => { RO_MEM.splice(Number(b.dataset.i), 1); renderRoMem(); renderRoPick(); }));
+}
+
+async function saveRoster(id, thenPrint) {
+  const v = x => document.getElementById(x).value.trim();
+  const roster = { id, date: v("roDate"), kind: v("roKind"), hours: v("roHours"), instructor: v("roInstr"), site: v("roSite"), note: v("roNote"), members: RO_MEM };
+  if (!roster.date) return toast("Укажите дату", true);
+  if (!RO_MEM.length) return toast("Добавьте участников", true);
+  ["roSaveBtn", "roSavePrint"].forEach(b => document.getElementById(b).disabled = true);
+  try {
+    const r = await call("saveRoster", { roster });
+    toast("Ростер сохранён");
+    await reloadAll();
+    closeModal();
+    showScreen("sRoster");
+    if (thenPrint) printRoster(r.id);
+  } catch (e) {
+    toast(e.message, true);
+    ["roSaveBtn", "roSavePrint"].forEach(b => { const el = document.getElementById(b); if (el) el.disabled = false; });
+  }
+}
+
+async function deleteRoster(id) {
+  const r = DATA.rosters.find(x => x.id === id);
+  const done = r && r.status === "Проведён";
+  if (!confirm(`Удалить ростер${r ? " от " + fmt(r.date) : ""}?${done ? "\nЗаписи об обучении и удостоверения останутся." : ""}`)) return;
+  try { await call("deleteRoster", { id }); toast("Ростер удалён"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+let RO_UP_ID = "";
+function pickRosterScan(id) {
+  RO_UP_ID = id;
+  const inp = document.getElementById("roScanFile");
+  inp.value = ""; inp.click();
+}
+document.getElementById("roScanFile").addEventListener("change", async ev => {
+  const file = ev.target.files[0];
+  if (!file || !RO_UP_ID) return;
+  try {
+    let base64, mime;
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      if (file.size > 15 * 1024 * 1024) throw new Error("PDF больше 15 МБ");
+      base64 = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result).split(",")[1]);
+        fr.onerror = () => rej(new Error("Не удалось прочитать файл"));
+        fr.readAsDataURL(file);
+      });
+      mime = "application/pdf";
+    } else {
+      base64 = (await BD.compressPhoto(file, 2200)).base64;
+      mime = "image/jpeg";
+    }
+    toast("Загружаю скан…");
+    await call("uploadRosterScan", { id: RO_UP_ID, base64, mime }, { timeout: 120000, noRetry: true });
+    delete RO_SCAN_CACHE[RO_UP_ID];
+    toast("Скан прикреплён");
+    await reloadAll();
+    const r = DATA.rosters.find(x => x.id === RO_UP_ID);
+    if (r && r.status !== "Проведён" && confirm("Скан прикреплён. Оформить обучение по этому ростеру сейчас?")) trainFromRoster(r.id);
+  } catch (e) { toast(e.message, true); }
+});
+
+const RO_SCAN_CACHE = {};
+async function viewRosterScan(id) {
+  try {
+    let d = RO_SCAN_CACHE[id];
+    if (!d) {
+      const r = await call("getRosterScan", { id }, { timeout: 90000 });
+      d = RO_SCAN_CACHE[id] = r;
+    }
+    const src = "data:" + (d.mime || "image/jpeg") + ";base64," + d.base64;
+    if (/pdf/.test(d.mime)) {
+      const bin = atob(d.base64), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+      openModal(`<h2>Скан ростера</h2><iframe src="${url}" style="width:100%;height:75vh;border:1px solid var(--border);border-radius:8px"></iframe>
+        <div class="modal-actions"><a class="btn ghost" href="${url}" download="${esc(d.name || "ростер.pdf")}">⬇ Скачать</a><button class="btn" onclick="closeModal()">Закрыть</button></div>`, true);
+    } else showScanBig(src);
+  } catch (e) { toast(e.message, true); }
+}
+
+function trainFromRoster(id) {
+  const r = DATA.rosters.find(x => x.id === id);
+  if (!r) return;
+  const mem = r.members || [];
+  const ids = [], missing = [];
+  mem.forEach(m => { const e = roMemberEmp(m); if (e) ids.push(String(e.id)); else missing.push(m.fio); });
+  if (!r.scanFileId && !confirm("Подписанный скан ещё не прикреплён. Оформить обучение без него?")) return;
+  if (missing.length) {
+    if (!ids.length) return toast("Никого из ростера нет в базе модуля — сначала заведите их в «Сотрудники»", true);
+    if (!confirm(`Нет в базе модуля (${missing.length}):\n${missing.join("\n")}\n\nИм обучение не оформится — заведите их в «Сотрудники» и оформите потом. Продолжить с остальными (${ids.length})?`)) return;
+  }
+  openTraining([...new Set(ids)], { rosterId: r.id, date: r.date, kind: r.kind, hours: r.hours, instructor: r.instructor });
+}
+
+function printRoster(id) {
+  const r = DATA.rosters.find(x => x.id === id);
+  if (!r) return;
+  const s = DATA.settings || {};
+  const td = "border:1px solid #333;padding:2.2mm 1.8mm;font-size:9.5pt;vertical-align:middle;overflow-wrap:break-word";
+  const rows = (r.members || []).map((m, i) => {
+    const e = roMemberEmp(m) || {};
+    const c = (v, extra) => `<td style="${td}${extra || ""}">${v}</td>`;
+    return `<tr>${c(i + 1, ";text-align:center")}${c(`<b>${esc(m.fio)}</b>`)}${c(esc(m.position || e.position || ""))}${c(esc(m.org || e.org || ""))}${c("")}${c("")}${c("")}</tr>`;
+  }).join("");
+  const th = "border:1px solid #333;padding:1.5mm;font-size:8pt;font-weight:700;background:#F1F5F9;text-align:center";
+  let area = document.getElementById("printArea");
+  if (area) area.remove();
+  area = document.createElement("div");
+  area.id = "printArea"; area.className = "roster-sheet";
+  area.style.cssText = "display:none";
+  area.innerHTML = `<div style="font-family:Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:5mm;border-bottom:.6mm solid #0B1A35;padding-bottom:3mm">
+      <div style="background:#0B1A35;padding:2.5mm 4mm;border-radius:2mm"><img src="${BD.LOGO}" style="height:11mm;display:block"></div>
+      <div style="flex:1">
+        <div style="font-size:15pt;font-weight:800;color:#0B1A35">Ростер занятия</div>
+        <div style="font-size:10pt;color:#475569">Обучение безопасному вождению${s.orgName ? " · " + esc(s.orgName) : ""}</div>
+      </div>
+    </div>
+    <table style="font-size:10.5pt;margin-bottom:4mm;border-collapse:collapse">
+      <tr><td style="padding:.8mm 6mm .8mm 0;color:#475569">Вид обучения:</td><td><b>${esc(r.kind || "—")}</b></td></tr>
+      <tr><td style="padding:.8mm 6mm .8mm 0;color:#475569">Дата:</td><td><b>${fmt(r.date)}</b>${r.hours ? ` · ${esc(r.hours)} ч.` : ""}</td></tr>
+      <tr><td style="padding:.8mm 6mm .8mm 0;color:#475569">Участок:</td><td><b>${esc(r.site || "—")}</b></td></tr>
+      <tr><td style="padding:.8mm 6mm .8mm 0;color:#475569">Инструктор:</td><td><b>${esc(r.instructor || s.instructorName || "")}</b></td></tr>
+    </table>
+    <table style="width:100%;border-collapse:collapse;table-layout:fixed">
+      <colgroup><col style="width:6%"><col style="width:30%"><col style="width:17%"><col style="width:17%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup>
+      <thead><tr><th style="${th}">№</th><th style="${th}">ФИО</th><th style="${th}">Должность</th><th style="${th}">Организация</th>
+        <th style="${th}">Теория</th><th style="${th}">Практика</th><th style="${th}">Подпись</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="font-size:8.5pt;color:#475569;margin-top:2mm">Теория / Практика — «сдал» или «не сдал»; подписью участник подтверждает прохождение занятия.</div>
+    <div style="display:flex;gap:10mm;margin-top:12mm;font-size:10.5pt">
+      <div style="flex:1">Инструктор: ____________________ / ${esc(r.instructor || s.instructorName || "")} /</div>
+      <div>Дата: ${fmt(r.date)}</div>
+    </div>
+    <div style="font-size:7.5pt;color:#94A3B8;margin-top:8mm">Ростер ${esc(r.id)} · после подписи прикрепите скан в панели: «Ростеры» → «📎 Прикрепить»</div>
+  </div>`;
+  document.body.appendChild(area);
+  waitImages(area).then(() => window.print());
 }
 
 // ══════════════════════════════════════════════════════
@@ -1238,52 +1574,65 @@ function renderCertPreview() {
   fitNames(sheet);
 }
 
+// Удостоверение по бумажному образцу Caravan Resources (сертификат об окончании курса) + фото
+function vehList(t) { return String(t.vehicleTypes || "легковое").split(",").map(x => x.trim()).filter(Boolean); }
+function shortFio(fio) {
+  const p = String(fio || "").trim().split(/\s+/);
+  return p.length < 2 ? (p[0] || "") : p[0] + " " + p.slice(1).map(x => x.charAt(0).toUpperCase() + ".").join("");
+}
+function isFemale(fio) { return /(вна|чна|кызы|қызы|гызы)$/i.test(String(fio || "").trim().split(/\s+/)[2] || ""); }
+function siteLine(site) {
+  site = String(site || "").trim();
+  if (!site || site === "Другой") return "";
+  return /месторожд|рудник|карьер|фабрик/i.test(site) ? site : `Месторождение «${site}»`;
+}
+
 function certCardHTML(t) {
   const e = empById(t.empId) || {};
   const s = DATA.settings || {};
+  const veh = vehList(t);
+  const B = "border-bottom:.25mm solid #9CA3AF;";
+  const row = (h, html, extra) => `<div style="height:${h}mm;${B}display:flex;align-items:center;justify-content:center;padding:0 1.5mm;overflow:hidden;${extra || ""}">${html}</div>`;
   const photo = e.photoUrl
     ? `<img src="${esc(e.photoUrl)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block">`
-    : `<div style="width:100%;height:100%;background:#EEF2F7;display:flex;align-items:center;justify-content:center;font-size:5pt;color:#94A3B8;font-weight:700;text-align:center">ФОТО<br>СУРЕТ</div>`;
-  return `<div style="width:85.6mm;height:53.98mm;position:relative;break-inside:avoid;page-break-inside:avoid;border-radius:3.5mm;overflow:hidden;
-    background:#fff;border:.3mm solid rgba(11,26,53,.12);font-family:Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
-    <div style="position:absolute;left:0;top:0;bottom:0;width:1.2mm;background:linear-gradient(180deg,#F4A52A,#D97706 50%,#F4A52A)"></div>
-    <div style="background:linear-gradient(135deg,#0B1A35 0%,#1A3060 100%);height:11mm;padding:0 3mm 0 4mm;display:flex;align-items:center;justify-content:space-between">
-      <img src="${BD.LOGO}" style="height:8mm;width:auto;object-fit:contain;opacity:.95">
-      <div style="text-align:right">
-        <div style="font-size:6.3pt;font-weight:700;color:#F4A52A;letter-spacing:.02em;line-height:1.15">БЕЗОПАСНОЕ ВОЖДЕНИЕ</div>
-        <div style="font-size:4.3pt;color:rgba(255,255,255,.6);letter-spacing:.03em">ҚАУІПСІЗ ЖҮРГІЗУ</div>
+    : `<div style="width:100%;height:100%;background:#EEF2F7;display:flex;align-items:center;justify-content:center;font-size:5pt;color:#94A3B8;font-weight:700;text-align:center;line-height:1.3">ФОТО<br>3×4</div>`;
+  const box = on => `<span style="display:inline-flex;width:2.2mm;height:2.2mm;border:.25mm solid #374151;align-items:center;justify-content:center;font-size:5.5pt;line-height:1;margin-right:.7mm;flex-shrink:0;color:#0B1A35;font-weight:700">${on ? "✓" : ""}</span>`;
+  const cell = (head, val, last) => `<div style="flex:1;${last ? "" : "border-right:.25mm solid #9CA3AF;"}display:flex;flex-direction:column;min-width:0">
+      <div style="height:3.7mm;${B}display:flex;align-items:center;justify-content:center;font-size:5.8pt;color:#374151">${head}</div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:7pt;color:#111;white-space:nowrap;overflow:hidden;padding:0 .8mm">${val}</div>
+    </div>`;
+  return `<div style="width:85.6mm;height:53.98mm;position:relative;break-inside:avoid;page-break-inside:avoid;border-radius:3mm;overflow:hidden;
+    background:#fff;border:.3mm solid #6B7280;font-family:Arial,Helvetica,sans-serif;color:#111;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+    <div style="height:16.5mm;flex-shrink:0;background:linear-gradient(180deg,#1F2A3C 0%,#0B1A35 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative">
+      <img src="${BD.LOGO}" style="height:9.2mm;width:auto;object-fit:contain">
+      <div style="width:36mm;height:.25mm;background:#C9A227;margin:.3mm 0 1mm"></div>
+      <div style="font-family:Georgia,'Times New Roman',serif;font-size:10pt;color:#E5E7EB;letter-spacing:.01em;line-height:1">Сертификат об окончании курса</div>
+      <div style="position:absolute;right:2mm;top:1.3mm;font-size:4.6pt;color:#F4A52A;font-weight:700">№ ${esc(t.certNo)}</div>
+    </div>
+    <div style="display:flex;${B}">
+      <div style="width:16.5mm;flex-shrink:0;border-right:.25mm solid #9CA3AF;overflow:hidden">${photo}</div>
+      <div style="flex:1;min-width:0">
+        ${row(5, `<span class="card-fit1" style="font-size:8.8pt;font-weight:700;white-space:nowrap">${esc(t.fio)}</span>`)}
+        ${row(4.4, `<span class="card-fit1" style="font-size:7pt;white-space:nowrap">${esc(e.org || "")}</span>`)}
+        ${row(4.4, `<span class="card-fit1" style="font-size:7pt;white-space:nowrap">${esc(siteLine(e.site))}</span>`)}
+        ${row(4.4, VEHICLE_TYPES.map(([k, l]) => `<span style="display:inline-flex;align-items:center;font-size:4.9pt;color:#374151;white-space:nowrap;margin:0 .8mm">${box(veh.includes(k))}${l}</span>`).join(""), "justify-content:space-between;padding:0 .6mm")}
+        ${row(4.4, `<span class="card-fit1" style="font-size:6.8pt;white-space:nowrap">${isFemale(t.fio) ? "Окончила" : "Окончил"} успешно курс по Безопасному вождению</span>`, "border-bottom:none")}
       </div>
     </div>
-    <div style="display:flex;height:42.98mm;margin-left:1.2mm">
-      <div style="flex:1;padding:2.2mm 2.5mm 2mm 3mm;display:flex;flex-direction:column;justify-content:space-between;min-width:0;overflow:hidden">
-        <div>
-          <div class="card-name-fit" style="font-size:11.5pt;font-weight:700;color:#0B1A35;text-transform:uppercase;line-height:1.05;word-break:break-word">${esc(t.fio)}</div>
-          <div style="font-size:5.8pt;color:#475569;margin-top:1mm;line-height:1.25;overflow:hidden;max-height:5mm">${esc([e.position, e.org].filter(Boolean).join(" · "))}</div>
-          <div style="margin-top:1.2mm"><span style="display:inline-block;background:#FFF7E6;color:#B45309;font-size:6pt;font-weight:700;padding:.7mm 2.2mm;border-radius:99px;border:.3mm solid #F7D59B">№ ${esc(t.certNo)}</span></div>
-        </div>
-        <div style="display:flex;align-items:center;gap:2mm">
-          <span style="font-size:4.5pt;color:#94A3B8;white-space:nowrap;font-weight:600;text-transform:uppercase">Инструктор:</span>
-          <span style="font-size:5.5pt;color:#0B1A35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.instructor || s.instructorName || "")}</span>
-          <div style="flex:1;height:.2mm;background:rgba(11,26,53,.2);min-width:6mm"></div>
-        </div>
-        <div style="display:flex;border-top:.3mm solid #E2E8F0;padding-top:1.3mm">
-          <div style="flex:1;padding-right:2mm">
-            <div style="font-size:4.8pt;font-weight:700;color:#94A3B8;text-transform:uppercase;margin-bottom:.4mm">Дата обучения</div>
-            <div style="font-size:10pt;font-weight:700;color:#0B1A35">${fmt(t.date)}</div>
-          </div>
-          <div style="width:.3mm;background:#E2E8F0;margin-right:2mm"></div>
-          <div style="flex:1">
-            <div style="font-size:4.8pt;font-weight:700;color:#B45309;text-transform:uppercase;margin-bottom:.4mm">Действительно до</div>
-            <div style="font-size:10pt;font-weight:700;color:#B45309">${fmt(t.validUntil)}</div>
-          </div>
-        </div>
-      </div>
-      <div style="width:26mm;flex-shrink:0;overflow:hidden;border-left:.3mm solid #E2E8F0">${photo}</div>
+    <div style="display:flex;height:8.6mm;flex-shrink:0;${B}">
+      ${cell("Дата выдачи", fmt(t.date))}
+      ${cell("Инструктор", esc(shortFio(t.instructor || s.instructorName || "")))}
+      ${cell("Подпись", "")}
+      ${cell("Годен до", fmt(t.validUntil), true)}
+    </div>
+    <div style="flex:1;padding:.9mm 1.8mm;font-size:4.5pt;line-height:1.3;color:#374151;font-style:italic;overflow:hidden">
+      <b style="text-decoration:underline">Примечание:</b> Сертификат действителен только при наличии действующего водительского удостоверения
+      и (для машинистов) удостоверения тракториста-машиниста.
     </div>
   </div>`;
 }
 
-// Уменьшаем кегль ФИО, пока влезает в 3 строки
+// Уменьшаем кегль, пока текст влезает: ФИО старого образца — в 3 строки, строки сертификата — в одну
 function fitNames(root) {
   root.querySelectorAll(".card-name-fit").forEach(el => {
     if (!el.dataset.base) el.dataset.base = parseFloat(getComputedStyle(el).fontSize);
@@ -1293,6 +1642,14 @@ function fitNames(root) {
     while ((el.scrollHeight > maxH || el.scrollWidth > el.clientWidth + 1) && size > el.dataset.base * 0.6) {
       size -= 0.5; el.style.fontSize = size + "px";
     }
+  });
+  root.querySelectorAll(".card-fit1").forEach(el => {
+    const box = el.parentElement;
+    if (!el.dataset.base) el.dataset.base = parseFloat(getComputedStyle(el).fontSize);
+    let size = parseFloat(el.dataset.base);
+    el.style.fontSize = size + "px";
+    const maxW = box.clientWidth - 4;
+    while (el.offsetWidth > maxW && size > el.dataset.base * 0.55) { size -= 0.25; el.style.fontSize = size + "px"; }
   });
 }
 
