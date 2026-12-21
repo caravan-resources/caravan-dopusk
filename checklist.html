@@ -275,6 +275,7 @@ input:focus, select:focus, textarea:focus { border-color:var(--gold); }
 </div>
 
 <script src="outbox.js"></script>
+<script src="gps-compress.js"></script>
 <script>
 const CFG = {
   SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec",
@@ -443,6 +444,7 @@ const QUEUED_TEXT = "Нет связи. Запись сохранена на т�
 async function refreshOutbox() {
   const b = document.getElementById("outboxBanner"); if (!b) return;
   let items = []; try { items = await OB.all(); } catch (e) {}
+  items = items.filter(i => !i.gps);   // пакеты GPS-трека уходят сами, оператору их не показываем
   if (!items.length) { b.style.display = "none"; return; }
   const bad = items.filter(i => (i.attempts || 0) >= 2).length;
   b.style.display = "block";
@@ -455,7 +457,7 @@ let flushing = false;
 async function flushOutbox() {
   if (flushing) return; flushing = true;
   try {
-    await OB.flush(postRaw, async (it) => {
+    await OB.flush(body => postRaw(body, body && body.action === "uploadGpsEvents" ? 90000 : 25000), async (it) => {
       // Статус техники «В работе» ставится по серверному времени смены, поэтому только для свежей записи
       if (it.after && Date.now() - it.createdAt < 30 * 60 * 1000) { try { await postRaw({ action: "setEquipmentStatus", equipmentId: it.after.equipmentId, status: it.after.status }); } catch (e) {} }
     });
@@ -978,15 +980,21 @@ async function submitChecklist() {
 // ══════════════════════════════════════════════════════════
 // GPS-ТРЕКЕР СМЕНЫ — запускается после успешной отправки чек-листа.
 // Ничего из формы осмотра выше не меняет, отдельный независимый
-// механизм. Копит точки локально, отправляет пакетом раз в 2 часа
-// (action: uploadGpsTrack — тот же, что уже используется для теста
-// точности GPS). Если страницу перезагрузили посреди смены — сам
+// механизм. Если страницу перезагрузили посреди смены — сам
 // продолжает трекинг без повторного чек-листа.
+// С 20.12.2026 (техзадание «Экономная запись GPS»): телефон не шлёт каждую
+// точку, а сжимает трек (gps-compress.js) в стоянки и опорные точки движения;
+// сырой трек уходит тем же пакетом и хранится файлом на Диске.
+// Пакет раз в 2 часа и при «Закончить смену» (action: uploadGpsEvents).
+// У пакета свой номер (clientId): сначала он кладётся в очередь на телефоне
+// (outbox.js), потом отправляется; повтор не создаёт дублей на сервере.
 // ══════════════════════════════════════════════════════════
 const GPS_SEND_INTERVAL_MS = 2 * 60 * 60 * 1000; // раз в 2 часа
+const GPS_SAVE_INTERVAL_MS = 30 * 1000;           // состояние трекера сохраняется на телефоне раз в 30 с
 let gpsWatchId = null;
 let gpsWakeLock = null;
-let gpsPoints = [];
+let gpsComp = null;          // GpsCompressor: стоянки, точки движения, сырой трек текущего пакета
+let gpsSavedAt = 0;
 let gpsSendTimer = null;
 let gpsNextSendAt = null;
 
@@ -1012,7 +1020,9 @@ let gpsMode = "не запущен";
 function gpsUpdateBadge() {
   const badge = document.getElementById("gpsTrackerBadge");
   badge.classList.add("show");
-  document.getElementById("gpsCount").textContent = gpsPoints.length;
+  document.getElementById("gpsCount").textContent = gpsComp
+    ? (gpsComp.raw.length + " точек, стоянок " + gpsComp.stops.length + (gpsComp.stop ? " (+1 идёт)" : ""))
+    : "0 точек";
   document.getElementById("gpsMode").textContent = gpsMode;
   document.getElementById("endShiftBtn").style.display = "block";
   if (gpsNextSendAt) {
@@ -1026,23 +1036,50 @@ function gpsUpdateBadge() {
 // foreground-сервис, а не как JS в вкладке браузера. В обычном браузере
 // (просто открыли ссылку) window.Capacitor не существует — тогда работает
 // прежний navigator.geolocation.watchPosition, страница не ломается.
-function gpsAddPoint(lat, lng, acc, speed, equipmentId) {
-  gpsPoints.push({
-    t: new Date().toISOString(),
-    lat, lng,
-    acc: Math.round(acc || 0),
-    speed: speed || 0,
-    label: equipmentId,
-  });
-  localStorage.setItem(gpsKey("points"), JSON.stringify(gpsPoints));
+function gpsAddPoint(lat, lng, acc, speed, equipmentId, timeMs) {
+  if (!gpsComp) return;
+  gpsComp.add(timeMs || Date.now(), lat, lng, acc, speed);
+  // Сохранять всё состояние на каждую точку (раз в секунду) дорого: сохраняем раз в 30 с
+  // и когда страница уходит в фон (см. gpsSaveState ниже).
+  if (Date.now() - gpsSavedAt > GPS_SAVE_INTERVAL_MS) gpsSaveState();
   gpsUpdateBadge();
 }
+
+function gpsSaveState() {
+  if (!gpsComp) return;
+  gpsSavedAt = Date.now();
+  try { localStorage.setItem(gpsKey("state"), JSON.stringify(gpsComp)); }
+  catch (e) { /* память браузера переполнена: сырой трек этого пакета уйдёт без сохранения */ }
+}
+
+function gpsLoadState() {
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(gpsKey("state")) || "null"); } catch (e) {}
+  gpsComp = new GpsCompressor(null, st);
+}
+
+// Точки старого формата (до 20.12.2026), если смена шла во время обновления страницы:
+// отправляются один раз прежним способом, чтобы не потерялись.
+async function gpsFlushLegacyPoints() {
+  let old = [];
+  try { old = JSON.parse(localStorage.getItem(gpsKey("points")) || "[]"); } catch (e) {}
+  if (!old.length) { localStorage.removeItem(gpsKey("points")); return; }
+  try {
+    const r = await postRaw({ action: "uploadGpsTrack", label: equipment.equipmentId, points: old }, 60000);
+    if (r && r.ok) localStorage.removeItem(gpsKey("points"));
+  } catch (e) { /* нет связи: попробуем при следующем запуске */ }
+}
+
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") gpsSaveState(); });
+window.addEventListener("pagehide", gpsSaveState);
 
 let gpsNativeWatcherId = null;
 
 function startShiftGpsTracker(equipmentId) {
   localStorage.setItem(gpsKey("active"), "1");
-  gpsPoints = JSON.parse(localStorage.getItem(gpsKey("points")) || "[]");
+  if (!gpsComp) gpsLoadState();
+  gpsComp.startT = null;   // после каждого запуска слежения первые 15 с — прогрев приёмника
+  gpsFlushLegacyPoints();
 
   if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundGeolocation) {
     gpsMode = "нативный (проверка…)";
@@ -1053,13 +1090,15 @@ function startShiftGpsTracker(equipmentId) {
         backgroundMessage: equipmentId + " — идёт запись рейсов. Не закрывать до конца смены.",
         requestPermissions: true,
         stale: false,
-        distanceFilter: 15, // метров между точками — достаточно для геозон, экономит батарею
+        // 0 = каждая точка: стоянка распознаётся по точкам на месте. При 15 м на стоянке точек нет,
+        // и время стоянки не измерить. Расход батареи проверить на пилоте (техзадание, раздел 9).
+        distanceFilter: 0,
       },
       (location, error) => {
         if (error) { gpsMode = "нативный, ошибка: " + (error.message || error.code || "?"); gpsUpdateBadge(); return; }
         if (!location) return;
         gpsMode = "нативный (работает)";
-        gpsAddPoint(location.latitude, location.longitude, location.accuracy, location.speed, equipmentId);
+        gpsAddPoint(location.latitude, location.longitude, location.accuracy, location.speed, equipmentId, location.time);
       }
     ).then((id) => {
       gpsNativeWatcherId = id;
@@ -1072,7 +1111,7 @@ function startShiftGpsTracker(equipmentId) {
   } else if ("geolocation" in navigator) {
     gpsMode = "браузерный (без фоновой службы)";
     gpsWatchId = navigator.geolocation.watchPosition(
-      (pos) => gpsAddPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.speed, equipmentId),
+      (pos) => gpsAddPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.speed, equipmentId, pos.timestamp),
       () => { /* тихо — трекер вторичен, не показываем ошибок поверх основного экрана */ },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
@@ -1102,7 +1141,7 @@ async function changeDeviceEquipment() {
     }
     if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
     if (gpsWakeLock) { try { await gpsWakeLock.release(); } catch(e) {} gpsWakeLock = null; }
-    await gpsSendBatch();
+    await gpsSendBatch(true);
     localStorage.removeItem(gpsKey("active"));
   }
   localStorage.removeItem("operbaza_current_shift_equipment");
@@ -1129,7 +1168,7 @@ async function endShift() {
   }
   if (gpsWakeLock) { try { await gpsWakeLock.release(); } catch(e) {} gpsWakeLock = null; }
 
-  await gpsSendBatch();
+  await gpsSendBatch(true);
 
   localStorage.removeItem(gpsKey("active"));
   localStorage.removeItem("operbaza_current_shift_equipment");
@@ -1147,21 +1186,29 @@ function gpsScheduleNextSend() {
   }, GPS_SEND_INTERVAL_MS);
 }
 
-async function gpsSendBatch() {
-  if (!gpsPoints.length) return;
+// final = конец смены: открытая стоянка закрывается и уходит тем же пакетом.
+async function gpsSendBatch(final) {
+  if (!gpsComp) return;
+  const b = gpsComp.takeBatch(!!final);
+  gpsSaveState();
+  if (!b) return;
+  const batchId = "g" + newClientId();
+  const body = {
+    action: "uploadGpsEvents", clientId: batchId, label: equipment.equipmentId, ver: 1,
+    mode: gpsNativeWatcherId !== null ? "native" : "browser",
+    firstT: b.firstT, lastT: b.lastT, nRaw: b.nRaw, stops: b.stops, moves: b.moves, raw: b.raw,
+  };
+  // Сначала в очередь на телефоне, потом отправка: если связь оборвётся посреди отправки,
+  // пакет останется в очереди с тем же номером и сервер не запишет его второй раз.
+  let queued = false;
+  try { await OB.add({ id: batchId, createdAt: Date.now(), body: body, label: "GPS " + equipment.equipmentId, gps: true }); queued = true; }
+  catch (e) { /* IndexedDB недоступна: пробуем отправить сразу */ }
   try {
-    const res = await fetch(CFG.SHEET_URL, {
-      method: "POST",
-      body: JSON.stringify({ action: "uploadGpsTrack", label: equipment.equipmentId, points: gpsPoints }),
-    });
-    const val = await res.json();
-    if (val.ok) {
-      gpsPoints = [];
-      localStorage.setItem(gpsKey("points"), "[]");
-      gpsUpdateBadge();
-    }
-    // при ошибке — молча оставляем точки в телефоне, попробуем на следующем цикле
-  } catch (e) { /* нет связи — точки остаются локально, отправим в следующий раз */ }
+    const r = await postRaw(body, 90000);
+    if (r && r.ok) { if (queued) { try { await OB.remove(batchId); } catch (e) {} } }
+    else if (queued) registerSync();
+  } catch (e) { if (queued) registerSync(); }
+  gpsUpdateBadge();
 }
 
 // Продолжение трекинга после перезагрузки страницы посреди смены —
@@ -1182,7 +1229,7 @@ init();
 </script>
 <div id="gpsTrackerBadge">
   <span class="dot" id="gpsDot"></span>
-  <span class="txt">Трекер (<span id="gpsMode">—</span>): <span class="cnt" id="gpsCount">0</span> точек · след. отправка <span id="gpsNext">—</span></span>
+  <span class="txt">Трекер (<span id="gpsMode">—</span>): <span class="cnt" id="gpsCount">0 точек</span> · след. отправка <span id="gpsNext">—</span></span>
 </div>
 </body>
 </html>
