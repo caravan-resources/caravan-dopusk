@@ -706,7 +706,7 @@ function openEmployee(id) {
     <div class="sect">Тесты</div>
     ${rs.length ? resultsTableHTML(rs, true) : `<div class="muted">Тесты не сдавал</div>`}` : ""}
     <div class="modal-actions">
-      ${id && ROLE === "master" ? `<button class="btn red" style="margin-right:auto" onclick="deleteEmployee('${esc(id)}')">Удалить навсегда</button>` : ""}
+      ${id ? `<button class="btn red" style="margin-right:auto" onclick="deleteEmployee('${esc(id)}')">Удалить навсегда</button>` : ""}
       ${id ? `<button class="btn ghost" onclick="closeModal();openTraining(['${esc(id)}'])">🎓 Провести обучение</button>` : ""}
       <button class="btn ghost" onclick="closeModal()">Отмена</button>
       <button class="btn" id="eSaveBtn" onclick="saveEmployee('${esc(id || "")}')">Сохранить</button>
@@ -1444,15 +1444,13 @@ async function deleteLib(id) {
 // ══════════════════════════════════════════════════════
 function renderSettings() {
   const s = DATA.settings || {};
-  const ro = ROLE !== "master" ? "disabled" : "";
+  const ro = "";
   document.getElementById("setForm").innerHTML = `
     ${fld("Инструктор по умолчанию (ФИО на удостоверении)", "sInstr", s.instructorName, "text", ro)}
     ${fld("Организация (на плакатах и в анкете)", "sOrg", s.orgName, "text", ro)}
     ${fld("Срок действия удостоверения, мес.", "sMonths", s.validMonths, "number", 'min="1" max="120" ' + ro)}
     ${fld("Префикс номера удостоверения", "sPrefix", s.certPrefix, "text", ro)}`;
-  document.getElementById("setActions").innerHTML = ROLE === "master"
-    ? `<button class="btn" onclick="saveSettings()">Сохранить</button>`
-    : `<span class="muted">Эти параметры меняет мастер</span>`;
+  document.getElementById("setActions").innerHTML = `<button class="btn" onclick="saveSettings()">Сохранить</button>`;
   document.getElementById("pinPanel").style.display = ROLE === "master" ? "block" : "none";
   document.getElementById("sheetLink").innerHTML = s.sheetUrl ? `Таблица модуля: <a href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">открыть в Google Таблицах</a>` : "";
 }
