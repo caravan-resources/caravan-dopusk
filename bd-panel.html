@@ -652,7 +652,7 @@ function renderEmployees() {
         <td><b>${esc(e.fio)}</b><div class="muted">${esc(e.phone)}</div></td>
         <td class="muted">${esc(e.iin)}</td>
         <td>${esc(e.org)}<div class="muted">${esc(e.position)}${e.site ? " · " + esc(e.site) : ""}</div></td>
-        <td class="muted">${esc(e.licenseCats)}<div>${e.licenseScanFront && e.licenseScanBack ? `<span title="Скан ВУ есть">🪪</span>` : `<span title="Нет скана ВУ" style="color:var(--orange)">⚠ нет скана</span>`}</div>${e.drivingYears ? `<div>стаж ${esc(e.drivingYears)} л.</div>` : ""}</td>
+        <td class="muted">${esc(e.licenseCats)}<div>${e.licenseScanFront ? `<span title="Скан ВУ есть">🪪</span>` : `<span title="Нет скана ВУ" style="color:var(--orange)">⚠ нет скана</span>`}</div>${e.drivingYears ? `<div>стаж ${esc(e.drivingYears)} л.</div>` : ""}</td>
         <td>${empStatusPill(e.status)}</td>
         <td>${statusPill(st)}${st.cert ? `<div class="muted">до ${fmt(st.cert.validUntil)}</div>` : ""}</td>
         <td>${bp ? `<span class="pill ok">${esc(bp.percent)}%</span>` : `<span class="muted">—</span>`}</td>
@@ -718,7 +718,7 @@ function openEmployee(id) {
         </div>
         ${id ? `<div class="sect">Скан водительского удостоверения</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          ${["front", "back"].map(sd => `<div>
+          ${(e.licenseScanBack ? ["front", "back"] : ["front"]).map(sd => `<div>
             <div id="scanBox_${sd}" class="scan-slot" data-file="${esc(sd === "front" ? e.licenseScanFront || "" : e.licenseScanBack || "")}"
               style="aspect-ratio:1.58;border:1.5px dashed var(--border);border-radius:10px;background:var(--light);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:12px;color:var(--gray);cursor:zoom-in">
               ${(sd === "front" ? e.licenseScanFront : e.licenseScanBack) ? "загрузка…" : "нет скана"}</div>
@@ -852,7 +852,7 @@ function exportEmployees() {
     const st = trainStatus(e.id);
     return { "ФИО": e.fio, "ИИН": e.iin, "Дата рождения": fmt(e.birthDate), "Телефон": e.phone, "Организация": e.org,
       "Должность": e.position, "Подразделение": e.dept, "Участок": e.site, "№ ВУ": e.licenseNo, "Категории": e.licenseCats,
-      "Стаж": e.drivingYears, "Скан ВУ": e.licenseScanFront && e.licenseScanBack ? "есть" : "нет", "Пикап": e.pickupModel, "Статус": e.status, "Обучение": st.label,
+      "Стаж": e.drivingYears, "Скан ВУ": e.licenseScanFront ? "есть" : "нет", "Пикап": e.pickupModel, "Статус": e.status, "Обучение": st.label,
       "№ удостоверения": st.cert ? st.cert.certNo : "", "Действует до": st.cert ? fmt(st.cert.validUntil) : "" };
   });
   const ws = XLSX.utils.json_to_sheet(rows);

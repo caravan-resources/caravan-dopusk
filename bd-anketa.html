@@ -101,10 +101,9 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <label class="f">На каком пикапе ездите</label>
     <input type="text" id="pickupModel" list="pickupList" placeholder="Например: Toyota Hilux">
     <datalist id="pickupList"></datalist>
-    <label class="f">Фото водительского удостоверения <span class="req">*</span></label>
-    <div class="scans">
+    <label class="f">Фото водительского удостоверения (лицевая сторона) <span class="req">*</span></label>
+    <div class="scans" style="grid-template-columns:1fr">
       <div class="scan" id="scanFrontBox" data-side="front"><span style="font-size:22px">🪪</span>Лицевая сторона</div>
-      <div class="scan" id="scanBackBox" data-side="back"><span style="font-size:22px">🔄</span>Оборотная сторона</div>
     </div>
     <div class="hint">Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
     <div class="hint" id="scanStatus"></div>
@@ -209,7 +208,7 @@ async function onScan(e) {
   const f = e.target.files[0];
   if (!f) return;
   const side = scanSide;
-  const box = document.getElementById(side === "front" ? "scanFrontBox" : "scanBackBox");
+  const box = document.getElementById("scanFrontBox");
   const st = document.getElementById("scanStatus");
   st.style.color = "var(--gray)";
   st.textContent = "Обработка снимка…";
@@ -219,7 +218,7 @@ async function onScan(e) {
     box.classList.add("has");
     box.innerHTML = `<img src="${r.dataUrl}" alt="">`;
     st.style.color = "var(--green)";
-    st.textContent = SCANS.front && SCANS.back ? "✓ Обе стороны готовы" : "✓ Готово. Нужна ещё " + (SCANS.front ? "оборотная" : "лицевая") + " сторона";
+    st.textContent = "✓ Снимок готов";
   } catch (err) {
     st.style.color = "var(--red)";
     st.textContent = err.message;
@@ -252,7 +251,7 @@ async function submitForm() {
   if (!a.org) return showErr("Выберите организацию");
   if (!a.position) return showErr("Укажите должность");
   if (!a.licenseNo) return showErr("Укажите номер водительского удостоверения");
-  if (!SCANS.front || !SCANS.back) return showErr("Сфотографируйте водительское удостоверение с двух сторон");
+  if (!SCANS.front) return showErr("Сфотографируйте лицевую сторону водительского удостоверения");
   if (!a.consent) return showErr("Отметьте согласие на обработку персональных данных");
 
   document.getElementById("msg").className = "msg";
@@ -261,7 +260,7 @@ async function submitForm() {
   btn.textContent = "Отправка…";
   try {
     const r = await BD.api("submitAnketa", { anketa: a, photoBase64: photoBase64, photoMime: "image/jpeg",
-      scanFront: SCANS.front, scanBack: SCANS.back }, { timeout: 120000, tries: 1 });
+      scanFront: SCANS.front }, { timeout: 120000, tries: 1 });
     if (!r.ok) throw new Error(r.error || "Ошибка сервера");
     document.getElementById("formWrap").style.display = "none";
     document.getElementById("doneWrap").style.display = "block";
