@@ -1899,7 +1899,7 @@ function certCardHTML(t) {
     <div style="display:flex;height:7.8mm;flex-shrink:0;${B}">
       ${cell("Дата выдачи", fmt(t.date))}
       ${cell("Инструктор", esc(shortFio(t.instructor || s.instructorName || "")))}
-      ${cell("Подпись", "", false, certSigFor(t) ? `<img src="${certSigFor(t)}" alt="" style="position:absolute;left:50%;bottom:-.8mm;transform:translateX(-50%);height:10.5mm;width:auto;max-width:none;pointer-events:none;z-index:2">` : "")}
+      ${cell("Подпись", "", false, certSigFor(t) ? `<img src="${certSigFor(t)}" alt="" style="position:absolute;left:50%;bottom:-3.2mm;transform:translateX(-50%);height:12.5mm;width:auto;max-width:none;pointer-events:none;z-index:2">` : "")}
       ${cell("Годен до", fmt(t.validUntil), true)}
     </div>
     <div style="flex:1;padding:.7mm 1.8mm;font-size:4.5pt;line-height:1.25;color:#374151;font-style:italic;overflow:hidden">
