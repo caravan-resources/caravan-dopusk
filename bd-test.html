@@ -53,7 +53,7 @@ input[type=tel] { width:100%; padding:14px; border:1.5px solid var(--border); bo
 <div class="header">
   <div>
     <h1 id="hdrTitle">🚙 Тест: безопасное вождение</h1>
-    <p id="hdrSub">Вход по ИИН</p>
+    <p id="hdrSub">Вход по QR-допуску</p>
   </div>
   <div class="timer" id="timer"></div>
 </div>
@@ -61,10 +61,10 @@ input[type=tel] { width:100%; padding:14px; border:1.5px solid var(--border); bo
 <div class="wrap">
   <!-- Вход -->
   <div class="screen on" id="sLogin">
-    <div class="card">
-      <div style="font-weight:800;margin-bottom:10px">Введите ваш ИИН</div>
-      <input type="tel" id="iin" inputmode="numeric" maxlength="12" placeholder="____________" autocomplete="off">
-      <button class="btn" id="loginBtn" onclick="lookup()">Войти</button>
+    <div class="card" style="text-align:center">
+      <div style="font-size:44px">🎫</div>
+      <div style="font-weight:800;margin:6px 0 8px" id="loginTitle">Проверка допуска…</div>
+      <div style="color:var(--gray);font-size:14px;line-height:1.5" id="loginHint"></div>
       <div class="err" id="loginErr"></div>
       <a class="btn ghost" id="anketaLink" style="display:none">📝 Заполнить анкету</a>
     </div>
@@ -75,7 +75,7 @@ input[type=tel] { width:100%; padding:14px; border:1.5px solid var(--border); bo
     <div class="card">
       <div style="font-weight:800;margin-bottom:12px">Выберите тест</div>
       <div id="testList"></div>
-      <button class="btn ghost" onclick="logout()">Выйти</button>
+      <div style="color:var(--gray);font-size:13px;margin-top:10px">Допуск одноразовый: после начала теста повторно войти по этому QR нельзя.</div>
     </div>
   </div>
 
@@ -90,13 +90,15 @@ input[type=tel] { width:100%; padding:14px; border:1.5px solid var(--border); bo
   <!-- Результат -->
   <div class="screen" id="sResult">
     <div class="card result" id="resultBox"></div>
-    <button class="btn" onclick="backToList()">К списку тестов</button>
+    <div style="color:var(--gray);font-size:13px;text-align:center;margin-top:6px">Допуск использован. Для пересдачи обратитесь к инструктору.</div>
   </div>
 </div>
 
 <script src="bd-config.js"></script>
 <script>
-let IIN = "";
+// Код допуска из QR (выдаёт инструктор); после чтения убираем его из адресной строки
+const PASS = new URLSearchParams(location.search).get("p") || "";
+if (PASS) history.replaceState(null, "", location.pathname);
 let SESSION = null;     // { token, questions, timeLimitMin, title }
 let ANSWERS = [];
 let timerId = null, deadline = 0, submitting = false;
@@ -112,34 +114,29 @@ function err(id, text) {
   e.style.display = text ? "block" : "none";
 }
 
-document.getElementById("iin").addEventListener("input", e => {
-  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12);
-});
-document.getElementById("iin").addEventListener("keydown", e => { if (e.key === "Enter") lookup(); });
 document.getElementById("anketaLink").href = BD.pageUrl("bd-anketa.html");
 
 async function lookup() {
-  const iin = document.getElementById("iin").value.trim();
   err("loginErr", "");
-  document.getElementById("anketaLink").style.display = "none";
-  if (iin.length !== 12) return err("loginErr", "ИИН — 12 цифр");
-  const btn = document.getElementById("loginBtn");
-  btn.disabled = true; btn.textContent = "Проверка…";
+  if (!PASS) {
+    document.getElementById("loginTitle").textContent = "Нужен QR-допуск";
+    document.getElementById("loginHint").textContent = "Тест сдаётся только на занятии: инструктор выдаёт личный одноразовый QR-код. Отсканируйте его камерой телефона.";
+    document.getElementById("anketaLink").style.display = "block";
+    return;
+  }
   try {
-    const r = await BD.api("testLookup", { iin });
+    const r = await BD.api("passLookup", { pass: PASS });
     if (!r.ok) {
-      err("loginErr", r.error || "Ошибка");
-      if (r.notFound) document.getElementById("anketaLink").style.display = "block";
-      return;
+      document.getElementById("loginTitle").textContent = "Допуск не действует";
+      return err("loginErr", r.error || "Ошибка");
     }
-    IIN = iin;
     renderList(r);
   } catch (e) {
-    err("loginErr", e.message);
-  } finally {
-    btn.disabled = false; btn.textContent = "Войти";
+    document.getElementById("loginTitle").textContent = "Нет связи";
+    err("loginErr", e.message + ". Обновите страницу.");
   }
 }
+lookup();
 
 function renderList(r) {
   document.getElementById("hdrSub").textContent = r.fio;
@@ -158,17 +155,12 @@ function renderList(r) {
   show("sList");
 }
 
-function logout() {
-  IIN = ""; document.getElementById("iin").value = "";
-  document.getElementById("hdrSub").textContent = "Вход по ИИН";
-  show("sLogin");
-}
-
 async function start(testId) {
+  if (!confirm("Начать тест? Допуск одноразовый: выйти и начать заново будет нельзя.")) return;
   const box = document.getElementById("testList");
   box.style.opacity = ".5";
   try {
-    const r = await BD.api("startTest", { iin: IIN, testId });
+    const r = await BD.api("startTest", { pass: PASS, testId }, { noRetry: true });
     if (!r.ok) { alert(r.error || "Ошибка"); return; }
     SESSION = r;
     ANSWERS = r.questions.map(() => null);
@@ -257,16 +249,6 @@ function renderResult(r) {
     ${r.mistakes.length ? `<div style="margin-top:18px;font-weight:800;text-align:left">Ошибки:</div>` +
       r.mistakes.map(m => `<div class="mist">${BD.esc(m.q)}<div class="y">Ваш ответ: ${BD.esc(m.chosen || "— без ответа —")}</div></div>`).join("") : ""}`;
   show("sResult");
-}
-
-async function backToList() {
-  document.getElementById("hdrTitle").textContent = "🚙 Тест: безопасное вождение";
-  SESSION = null;
-  try {
-    const r = await BD.api("testLookup", { iin: IIN });
-    if (r.ok) return renderList(r);
-  } catch (e) {}
-  logout();
 }
 
 window.addEventListener("beforeunload", e => {

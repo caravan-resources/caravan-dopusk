@@ -192,7 +192,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
     <button data-s="sDash" class="active">📊 Сводка</button>
     <button data-s="sEmp">👥 Сотрудники <span class="cnt" id="newCnt" style="display:none"></span></button>
     <button data-s="sTrain">🎓 Обучение</button>
-    <button data-s="sRoster">📋 Ростеры</button>
+    <button data-s="sRoster">📋 Заявки и ростеры <span class="cnt" id="appCnt" style="display:none"></span></button>
     <button data-s="sTests">📝 Тесты</button>
     <button data-s="sCerts">🪪 Удостоверения</button>
     <button data-s="sQr">🔳 QR-коды</button>
@@ -263,6 +263,18 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
     <div class="screen" id="sRoster">
       <div class="panel">
         <div class="panel-title">
+          <span>🕓 Заявки на обучение <span class="muted" id="appCount"></span></span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost" onclick="appSelectAll()">Выбрать все</button>
+            <button class="btn" onclick="rosterFromApps()">📋 Сформировать ростер из выбранных</button>
+          </span>
+        </div>
+        <div class="muted" style="margin-bottom:10px;line-height:1.5">Каждая анкета по QR — заявка. Заявки ждут здесь, пока их не включат в ростер.
+          Ростер формируется из выбранных заявок; QR-допуски к тесту выдаются участникам ростера на занятии (кнопка 🎫 в ростере).</div>
+        <div class="tbl-wrap"><table class="t" id="appTable"></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">
           <span>🗂 Архив ростеров <span class="muted" id="roCount"></span></span>
           <button class="btn" onclick="openRoster()">+ Новый ростер</button>
         </div>
@@ -289,6 +301,18 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
           <button class="btn" onclick="openTest()">+ Новый тест</button>
         </div>
         <div id="testsList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">
+          <span>🎫 Допуски к тесту <span class="muted" id="passCount"></span></span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <select id="passF"><option value="active">Действующие и ожидающие</option><option value="">Все за 30 дней</option></select>
+            <button class="btn" onclick="openPass()">+ Выдать допуск</button>
+          </span>
+        </div>
+        <div class="muted" style="margin-bottom:10px">Работник проходит тест только по личному QR-коду: код одноразовый, работает в заданное
+          время и сгорает при начале теста. Для пересдачи выдаётся новый допуск.</div>
+        <div class="tbl-wrap"><table class="t" id="passTable"></table></div>
       </div>
       <div class="panel">
         <div class="panel-title">
@@ -344,14 +368,10 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
             </div>
           </div>
           <div class="qr-card">
-            <div style="font-weight:800;font-size:15px">✅ Тест</div>
-            <div class="muted">Вход по ИИН. Пускает только тех, кто есть в базе модуля</div>
-            <div class="qr" id="qrTest" style="margin-top:12px"></div>
-            <div class="u" id="urlTest"></div>
-            <div style="display:flex;gap:8px;justify-content:center">
-              <button class="btn ghost sm" onclick="copyText('test')">Скопировать ссылку</button>
-              <button class="btn sm" onclick="printPoster('test')">🖨 Плакат А4</button>
-            </div>
+            <div style="font-weight:800;font-size:15px">🎫 Тест — только по допуску</div>
+            <div class="muted" style="margin:10px 0 14px;line-height:1.5">Общего QR на тест нет. На занятии инструктор выдаёт каждому
+              личный одноразовый QR-допуск: он действует ограниченное время и сгорает, как только человек начал тест.</div>
+            <button class="btn" onclick="showScreen('sTests');openPass()">🎫 Выдать допуск</button>
           </div>
         </div>
       </div>
@@ -406,7 +426,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 // ══════════════════════════════════════════════════════
 const esc = BD.esc, fmt = BD.fmtDate;
 let PIN = "", ROLE = "";
-let DATA = { employees:[], training:[], tests:[], results:[], library:[], rosters:[], settings:{} };
+let DATA = { employees:[], training:[], tests:[], results:[], library:[], rosters:[], passes:[], settings:{} };
 const certSel = new Set();
 
 const TRAINING_KINDS = ["Полный курс (теория + практика)", "Теоретическое обучение", "Практическое вождение", "Повторное (ежегодное) обучение", "Внеплановое обучение"];
@@ -487,13 +507,14 @@ async function reloadAll() {
     const r = await call("getAll");
     DATA = r;
     if (!DATA.rosters) DATA.rosters = [];
+    if (!DATA.passes) DATA.passes = [];
     renderAll();
   } catch (e) { toast(e.message, true); }
 }
 
 function renderAll() {
   fillFilters();
-  renderDash(); renderEmployees(); renderTraining(); renderRosters(); renderTests(); renderResults();
+  renderDash(); renderEmployees(); renderTraining(); renderRosters(); renderTests(); renderPasses(); renderResults();
   renderCertPick(); renderQr(); renderLib(); renderSettings();
   const n = DATA.employees.filter(e => e.status === "Новый").length;
   const c = document.getElementById("newCnt");
@@ -743,6 +764,7 @@ function openEmployee(id) {
     ${rs.length ? resultsTableHTML(rs, true) : `<div class="muted">Тесты не сдавал</div>`}` : ""}
     <div class="modal-actions">
       ${id ? `<button class="btn red" style="margin-right:auto" onclick="deleteEmployee('${esc(id)}')">Удалить навсегда</button>` : ""}
+      ${id ? `<button class="btn ghost" onclick="closeModal();openPass(['${esc(id)}'])">🎫 Допуск к тесту</button>` : ""}
       ${id ? `<button class="btn ghost" onclick="closeModal();openTraining(['${esc(id)}'])">🎓 Провести обучение</button>` : ""}
       <button class="btn ghost" onclick="closeModal()">Отмена</button>
       <button class="btn" id="eSaveBtn" onclick="saveEmployee('${esc(id || "")}')">Сохранить</button>
@@ -1103,7 +1125,51 @@ function filteredRosters() {
   }).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
 }
 
+// ── Заявки: анкета задаёт appliedAt; заявка закрыта, когда человек попал в ростер, созданный после неё
+const APP_SEL = new Set();
+function inRosterSince(e) {
+  return DATA.rosters.some(r => String(r.createdAt) >= String(e.appliedAt) &&
+    (r.members || []).some(m => { const x = roMemberEmp(m); return x && String(x.id) === String(e.id); }));
+}
+function pendingApps() {
+  return DATA.employees.filter(e => e.appliedAt && e.status !== "Архив" && !inRosterSince(e))
+    .sort((a, b) => String(a.appliedAt).localeCompare(String(b.appliedAt)));
+}
+function renderApps() {
+  const list = pendingApps();
+  const ids = new Set(list.map(e => String(e.id)));
+  [...APP_SEL].forEach(id => { if (!ids.has(id)) APP_SEL.delete(id); });
+  document.getElementById("appCount").textContent = list.length ? `· ${list.length}` : "";
+  const c = document.getElementById("appCnt"); c.textContent = list.length; c.style.display = list.length ? "inline" : "none";
+  const t = document.getElementById("appTable");
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">Новых заявок нет. Работники подают их через анкету по QR (вкладка «QR-коды»).</td></tr>`; return; }
+  const vt = v => String(v || "").split(",").filter(Boolean).map(k => ({ "легковое": "легковой", "грузовое": "грузовой", "автобус": "автобус" }[k] || k)).join(", ");
+  t.innerHTML = `<tr><th></th><th>Заявка</th><th>ФИО</th><th>Организация</th><th>Участок</th><th>Тип ТС</th><th>Обучение</th><th></th></tr>` +
+    list.map(e => `<tr>
+      <td><input type="checkbox" data-app="${esc(e.id)}" ${APP_SEL.has(String(e.id)) ? "checked" : ""} style="width:17px;height:17px"></td>
+      <td style="white-space:nowrap" class="muted">${fmt(String(e.appliedAt).slice(0, 10))}</td>
+      <td><a href="#" data-app-open="${esc(e.id)}" style="color:inherit"><b>${esc(e.fio)}</b></a>${e.licenseScanFront ? "" : ` <span title="Нет скана ВУ" style="color:var(--orange)">⚠</span>`}</td>
+      <td>${esc(e.org)}</td><td>${esc(e.site)}</td><td>${esc(vt(e.vehicleType)) || `<span style="color:var(--orange)">не указан</span>`}</td>
+      <td>${statusPill(trainStatus(e.id))}</td>
+      <td style="text-align:right"><button class="btn ghost sm" data-app-decline="${esc(e.id)}" title="Убрать из заявок">Отклонить</button></td></tr>`).join("");
+  t.querySelectorAll("[data-app]").forEach(i => i.addEventListener("change", () => { if (i.checked) APP_SEL.add(i.dataset.app); else APP_SEL.delete(i.dataset.app); }));
+  t.querySelectorAll("[data-app-open]").forEach(a => a.addEventListener("click", ev => { ev.preventDefault(); openEmployee(a.dataset.appOpen); }));
+  t.querySelectorAll("[data-app-decline]").forEach(b => b.addEventListener("click", () => declineApp(b.dataset.appDecline)));
+}
+function appSelectAll() { pendingApps().forEach(e => APP_SEL.add(String(e.id))); renderApps(); }
+function rosterFromApps() {
+  if (!APP_SEL.size) return toast("Отметьте заявки галочками", true);
+  openRoster(null, [...APP_SEL]);
+}
+async function declineApp(id) {
+  const e = empById(id); if (!e) return;
+  if (!confirm(`Убрать заявку ${e.fio}? Человек останется в базе сотрудников.`)) return;
+  try { await call("saveEmployee", { employee: { id: e.id, fio: e.fio, iin: e.iin, appliedAt: "" } }); toast("Заявка убрана"); reloadAll(); }
+  catch (err) { toast(err.message, true); }
+}
+
 function renderRosters() {
+  renderApps();
   const list = filteredRosters();
   document.getElementById("roCount").textContent = DATA.rosters.length ? `· ${DATA.rosters.length}` : "";
   const t = document.getElementById("roTable");
@@ -1123,6 +1189,7 @@ function renderRosters() {
         : ""} <button class="btn ghost sm" data-ro-up="${esc(r.id)}">${r.scanFileId ? "⟳" : "📎 Прикрепить"}</button></td>
       <td style="white-space:nowrap;text-align:right">
         <button class="btn ghost sm" title="Печать" data-ro-print="${esc(r.id)}">🖨</button>
+        <button class="btn ghost sm" title="QR-допуски к тесту участникам" data-ro-pass="${esc(r.id)}">🎫</button>
         ${r.status === "Проведён" ? "" : `<button class="btn sm" data-ro-train="${esc(r.id)}">🎓 Оформить</button>`}
         <button class="btn ghost sm" title="Изменить" data-ro-edit="${esc(r.id)}">✎</button>
       </td></tr>`;
@@ -1130,16 +1197,23 @@ function renderRosters() {
   const on = (attr, fn) => t.querySelectorAll(`[data-${attr}]`).forEach(b => b.addEventListener("click", () => fn(b.getAttribute(`data-${attr}`))));
   on("ro-view", viewRosterScan); on("ro-up", pickRosterScan); on("ro-print", printRoster);
   on("ro-train", trainFromRoster); on("ro-edit", openRoster);
+  on("ro-pass", id => {
+    const r = DATA.rosters.find(x => x.id === id); if (!r) return;
+    const ids = [...new Set((r.members || []).map(roMemberEmp).filter(Boolean).map(e => String(e.id)))];
+    if (!ids.length) return toast("Никого из ростера нет в базе модуля", true);
+    openPass(ids);
+  });
 }
 ["roSearch","roFrom","roTo","roStatusF"].forEach(id =>
   document.getElementById(id).addEventListener(id === "roSearch" ? "input" : "change", renderRosters));
 
 let RO_MEM = [];
-function openRoster(id) {
+function openRoster(id, fromApps) {
   const r = id ? DATA.rosters.find(x => x.id === id) : null;
   if (id && !r) return;
   const s = DATA.settings || {};
-  RO_MEM = r ? (r.members || []).map(m => Object.assign({}, m)) : [];
+  RO_MEM = r ? (r.members || []).map(m => Object.assign({}, m))
+    : (fromApps || []).map(empById).filter(Boolean).map(e => ({ empId: e.id, fio: e.fio, position: e.position, org: e.org }));
   const sites = [...new Set(["Алмалы", "Ашыктас"].concat(DATA.employees.map(e => e.site).filter(Boolean)))];
   openModal(`
     <h2>📋 ${r ? "Ростер от " + fmt(r.date) : "Новый ростер"}</h2>
@@ -1153,7 +1227,7 @@ function openRoster(id) {
         <datalist id="roSiteList">${sites.map(x => `<option value="${esc(x)}">`).join("")}</datalist></div>
       ${fld("Примечание", "roNote", r ? r.note : "", "text", 'placeholder="например: дневная смена"')}
     </div>
-    <div class="sect">Добавить из базы модуля</div>
+    <div class="sect">Добавить из базы модуля <span class="muted" style="text-transform:none">(заявки — вверху)</span></div>
     <input type="text" id="roPickSearch" placeholder="🔍 Найти сотрудника по ФИО, ИИН, организации" style="width:100%;margin-bottom:6px">
     <div class="pick-list" id="roPickList" style="max-height:220px"></div>
     <div class="sect">Вписать вручную <span class="muted" style="text-transform:none">(если человека ещё нет в базе)</span></div>
@@ -1179,11 +1253,12 @@ function openRoster(id) {
 function renderRoPick() {
   const q = document.getElementById("roPickSearch").value.trim().toLowerCase();
   const inRo = new Set(RO_MEM.map(m => String(m.empId)).filter(Boolean));
+  const apps = new Set(pendingApps().map(e => String(e.id)));
   const list = DATA.employees.filter(e => e.status !== "Архив" && (!q || `${e.fio} ${e.iin} ${e.org}`.toLowerCase().includes(q)))
-    .sort((a, b) => a.fio.localeCompare(b.fio, "ru")).slice(0, 80);
+    .sort((a, b) => (apps.has(String(b.id)) - apps.has(String(a.id))) || a.fio.localeCompare(b.fio, "ru")).slice(0, 80);
   const box = document.getElementById("roPickList");
   box.innerHTML = list.length ? list.map(e => `<label class="pick-row"><input type="checkbox" value="${esc(e.id)}" ${inRo.has(String(e.id)) ? "checked" : ""}>
-      <span style="flex:1"><b>${esc(e.fio)}</b> <span class="muted">${esc(e.org)} · ${esc(e.position)}</span></span>${statusPill(trainStatus(e.id))}</label>`).join("")
+      <span style="flex:1"><b>${esc(e.fio)}</b> <span class="muted">${esc(e.org)} · ${esc(e.position)}</span></span>${apps.has(String(e.id)) ? `<span class="pill new">заявка</span>` : ""}${statusPill(trainStatus(e.id))}</label>`).join("")
     : `<div class="empty">Не найдено</div>`;
   box.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
     if (i.checked) {
@@ -1360,6 +1435,157 @@ function printRoster(id) {
   </div>`;
   document.body.appendChild(area);
   waitImages(area).then(() => window.print());
+}
+
+// ══════════════════════════════════════════════════════
+// ДОПУСКИ К ТЕСТУ (одноразовые QR)
+// ══════════════════════════════════════════════════════
+function passUrl(id) { return BD.pageUrl("bd-test.html") + "?p=" + encodeURIComponent(id); }
+function passState(p) {
+  if (p.status !== "Выдан") return p.status;
+  const now = Date.now();
+  if (now < Number(p.fromMs)) return "Ожидает";
+  if (now > Number(p.untilMs)) return "Истёк";
+  return "Действует";
+}
+function passPill(st) {
+  const cls = st === "Действует" ? "ok" : st === "Ожидает" ? "new" : st === "Использован" ? "none" : st === "Истёк" ? "warn" : "bad";
+  return `<span class="pill ${cls}">${esc(st)}</span>`;
+}
+function fmtDT(s) { const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/); return m ? `${m[3]}.${m[2]} ${m[4]}` : esc(s); }
+
+function renderPasses() {
+  const f = document.getElementById("passF").value;
+  const monthAgo = Date.now() - 30 * 86400000;
+  const list = DATA.passes.filter(p => {
+    const st = passState(p);
+    return f === "active" ? (st === "Действует" || st === "Ожидает") : Number(p.untilMs) > monthAgo;
+  }).sort((a, b) => String(b.issuedAt).localeCompare(String(a.issuedAt)));
+  const act = DATA.passes.filter(p => ["Действует", "Ожидает"].includes(passState(p))).length;
+  document.getElementById("passCount").textContent = act ? `· действующих: ${act}` : "";
+  const t = document.getElementById("passTable");
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">${f === "active" ? "Действующих допусков нет. Нажмите «Выдать допуск»." : "Допусков за 30 дней нет"}</td></tr>`; return; }
+  t.innerHTML = `<tr><th>ФИО</th><th>Действует</th><th>Статус</th><th>Использован</th><th>Выдан</th><th></th></tr>` +
+    list.map(p => {
+      const st = passState(p);
+      const live = st === "Действует" || st === "Ожидает";
+      return `<tr><td><b>${esc(p.fio)}</b></td><td style="white-space:nowrap">${fmtDT(p.validFrom)} — ${fmtDT(p.validUntil)}</td>
+        <td>${passPill(st)}</td><td class="muted">${p.usedAt ? fmtDT(p.usedAt) : ""}</td><td class="muted">${fmtDT(p.issuedAt)}</td>
+        <td style="white-space:nowrap;text-align:right">${live ? `<button class="btn ghost sm" data-pass-show="${esc(p.id)}">🔳 QR</button>
+          <button class="btn red sm" data-pass-revoke="${esc(p.id)}">Отозвать</button>` : ""}</td></tr>`;
+    }).join("");
+  t.querySelectorAll("[data-pass-show]").forEach(b => b.addEventListener("click", () => showPasses([DATA.passes.find(p => p.id === b.dataset.passShow)])));
+  t.querySelectorAll("[data-pass-revoke]").forEach(b => b.addEventListener("click", () => revokePass(b.dataset.passRevoke)));
+}
+document.getElementById("passF").addEventListener("change", renderPasses);
+
+let PASS_PICKED = [];
+function openPass(preselect) {
+  PASS_PICKED = (preselect || []).map(String);
+  const today = BD.todayIso();
+  openModal(`
+    <h2>🎫 Допуск к тесту</h2>
+    <div class="muted" style="margin:-6px 0 12px">Каждому выбранному — личный одноразовый QR. Прежний неиспользованный допуск человека при этом гасится.</div>
+    <div class="grid3">
+      <div class="fld"><label>Начало</label><select id="pStartMode"><option value="now">Сразу</option><option value="at">В назначенное время</option></select></div>
+      <div class="fld"><label>Дата</label><input type="date" id="pDate" value="${today}" disabled></div>
+      <div class="fld"><label>Время</label><input type="time" id="pTime" value="09:00" disabled style="width:100%;padding:9px 11px;border:1.5px solid var(--border);border-radius:8px"></div>
+      <div class="fld"><label>Действует</label><select id="pMin">
+        <option value="30">30 минут</option><option value="60">1 час</option><option value="120" selected>2 часа</option>
+        <option value="240">4 часа</option><option value="480">8 часов</option></select></div>
+    </div>
+    <div class="sect">Кому <span class="muted" style="text-transform:none" id="pCnt"></span></div>
+    <input type="text" id="pSearch" placeholder="🔍 Найти сотрудника" style="width:100%;margin-bottom:6px">
+    <div class="pick-list" id="pList"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" id="pBtn" onclick="issuePass()">Выдать и показать QR</button>
+    </div>`, true);
+  const mode = document.getElementById("pStartMode");
+  mode.addEventListener("change", () => ["pDate", "pTime"].forEach(id => document.getElementById(id).disabled = mode.value !== "at"));
+  document.getElementById("pSearch").addEventListener("input", renderPassPick);
+  renderPassPick();
+}
+function renderPassPick() {
+  const q = document.getElementById("pSearch").value.trim().toLowerCase();
+  const list = DATA.employees.filter(e => e.status !== "Архив" && (!q || `${e.fio} ${e.iin} ${e.org}`.toLowerCase().includes(q)))
+    .sort((a, b) => (PASS_PICKED.includes(String(b.id)) - PASS_PICKED.includes(String(a.id))) || a.fio.localeCompare(b.fio, "ru")).slice(0, 100);
+  const box = document.getElementById("pList");
+  box.innerHTML = list.length ? list.map(e => {
+    const bp = bestPassed(e.id);
+    return `<label class="pick-row"><input type="checkbox" value="${esc(e.id)}" ${PASS_PICKED.includes(String(e.id)) ? "checked" : ""}>
+      <span style="flex:1"><b>${esc(e.fio)}</b> <span class="muted">${esc(e.org)}</span></span>${bp ? `<span class="pill ok">тест сдан ${esc(bp.percent)}%</span>` : ""}</label>`;
+  }).join("") : `<div class="empty">Не найдено</div>`;
+  box.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
+    if (i.checked) { if (!PASS_PICKED.includes(i.value)) PASS_PICKED.push(i.value); }
+    else PASS_PICKED = PASS_PICKED.filter(x => x !== i.value);
+    document.getElementById("pCnt").textContent = PASS_PICKED.length ? `· выбрано ${PASS_PICKED.length}` : "";
+  }));
+  document.getElementById("pCnt").textContent = PASS_PICKED.length ? `· выбрано ${PASS_PICKED.length}` : "";
+}
+async function issuePass() {
+  if (!PASS_PICKED.length) return toast("Выберите сотрудников", true);
+  let fromMs = 0;
+  if (document.getElementById("pStartMode").value === "at") {
+    const d = document.getElementById("pDate").value, tm = document.getElementById("pTime").value;
+    if (!d || !tm) return toast("Укажите дату и время начала", true);
+    fromMs = Date.parse(`${d}T${tm}:00+05:00`);   // время участка, UTC+5
+  }
+  const btn = document.getElementById("pBtn"); btn.disabled = true;
+  try {
+    const r = await call("issuePass", { empIds: PASS_PICKED, minutes: Number(document.getElementById("pMin").value), fromMs });
+    await reloadAll();
+    showPasses(r.passes);
+  } catch (e) { toast(e.message, true); btn.disabled = false; }
+}
+async function revokePass(id) {
+  const p = DATA.passes.find(x => x.id === id);
+  if (!confirm(`Отозвать допуск${p ? " — " + p.fio : ""}? QR перестанет работать.`)) return;
+  try { await call("revokePass", { id }); toast("Допуск отозван"); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function passCardHTML(p) {
+  return `<div class="pass-card" style="border:1.5px dashed #94A3B8;border-radius:3mm;padding:3mm;text-align:center;font-family:Arial,sans-serif;color:#0B1A35;break-inside:avoid;page-break-inside:avoid;background:#fff">
+    <div style="font-size:9pt;font-weight:800">🎫 Допуск к тесту · Безопасное вождение</div>
+    <div style="font-size:11pt;font-weight:800;margin:1.5mm 0">${esc(p.fio)}</div>
+    <div class="pq" data-url="${esc(passUrl(p.id))}" style="display:inline-block;background:#fff;padding:1mm"></div>
+    <div style="font-size:8.5pt;margin-top:1mm">Действует: <b>${fmtDT(p.validFrom)} — ${fmtDT(p.validUntil)}</b></div>
+    <div style="font-size:7.5pt;color:#64748B">Одноразовый: сгорает при начале теста. Не передавайте другим.</div>
+  </div>`;
+}
+function drawPassQrs(root, size) {
+  root.querySelectorAll(".pq").forEach(el => {
+    el.innerHTML = "";
+    if (window.QRCode) new QRCode(el, { text: el.dataset.url, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
+    else el.textContent = "QR-библиотека не загрузилась";
+  });
+}
+function showPasses(list) {
+  list = (list || []).filter(Boolean);
+  if (!list.length) return toast("Допуски не выданы", true);
+  openModal(`
+    <h2>🎫 QR-допуски (${list.length})</h2>
+    <div class="muted" style="margin:-6px 0 12px">Покажите QR с экрана — работник сканирует его камерой телефона — или распечатайте и раздайте на занятии.</div>
+    <div id="passGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${list.map(passCardHTML).join("")}</div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closeModal()">Закрыть</button>
+      <button class="btn" id="passPrintBtn">🖨 Печать</button>
+    </div>`, true);
+  drawPassQrs(document.getElementById("passGrid"), 170);
+  document.getElementById("passPrintBtn").addEventListener("click", () => printPasses(list));
+}
+async function printPasses(list) {
+  let area = document.getElementById("printArea");
+  if (area) area.remove();
+  area = document.createElement("div");
+  area.id = "printArea"; area.className = "roster-sheet";
+  area.style.cssText = "display:none";
+  area.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4mm">${list.map(passCardHTML).join("")}</div>`;
+  document.body.appendChild(area);
+  drawPassQrs(area, 150);
+  await waitImages(area);
+  window.print();
 }
 
 // ══════════════════════════════════════════════════════
@@ -1685,7 +1911,7 @@ function waitImages(root) {
 // ══════════════════════════════════════════════════════
 const QR_PAGES = { anketa: "bd-anketa.html", test: "bd-test.html" };
 function renderQr() {
-  [["anketa", "qrAnketa", "urlAnketa"], ["test", "qrTest", "urlTest"]].forEach(([k, box, u]) => {
+  [["anketa", "qrAnketa", "urlAnketa"]].forEach(([k, box, u]) => {
     const url = BD.pageUrl(QR_PAGES[k]);
     document.getElementById(u).textContent = url;
     const el = document.getElementById(box);

@@ -65,7 +65,7 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество">
     <label class="f">ИИН <span class="req">*</span></label>
     <input type="tel" id="iin" inputmode="numeric" maxlength="12" placeholder="12 цифр">
-    <div class="hint">По ИИН вас найдут при сдаче теста. Если заполните анкету повторно — данные обновятся.</div>
+    <div class="hint">Если заполните анкету повторно — данные обновятся, а заявка будет подана заново.</div>
     <label class="f">Дата рождения</label>
     <input type="date" id="birthDate">
     <label class="f">Телефон <span class="req">*</span></label>
@@ -144,9 +144,9 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
 <div class="wrap" id="doneWrap" style="display:none">
   <div class="card done">
     <div class="ico">✅</div>
-    <h2 id="doneTitle">Анкета отправлена</h2>
-    <p id="doneText">Инструктор по безопасному вождению увидит её в своей базе.<br>Если вам дали ссылку на тест — можете проходить его, войдя по ИИН.</p>
-    <a id="testLink" class="btn" style="display:block;text-decoration:none;margin-top:16px">Перейти к тесту</a>
+    <h2 id="doneTitle">Заявка принята</h2>
+    <p id="doneText">Инструктор включит вас в группу на обучение и сообщит дату и место занятия.<br><br>
+      Тест сдаётся на занятии: инструктор выдаст личный одноразовый QR-код. Возьмите с собой телефон и водительское удостоверение.</p>
   </div>
 </div>
 
@@ -185,7 +185,6 @@ function initForm() {
     f.value = ""; f.click();
   }));
   document.getElementById("scanFile").addEventListener("change", onScan);
-  document.getElementById("testLink").href = BD.pageUrl("bd-test.html");
   BD.api("anketaMeta", {}, { noRetry: true }).then(r => {
     if (r && r.ok && r.orgName) document.getElementById("hdrSub").textContent = "Обучение безопасному вождению · " + r.orgName;
   }).catch(() => {});
@@ -273,8 +272,7 @@ async function submitForm() {
     document.getElementById("formWrap").style.display = "none";
     document.getElementById("doneWrap").style.display = "block";
     if (r.updated) {
-      document.getElementById("doneTitle").textContent = "Данные обновлены";
-      document.getElementById("doneText").innerHTML = "Вы уже были в базе — анкета обновлена.<br>Можно переходить к тесту.";
+      document.getElementById("doneTitle").textContent = "Заявка принята, данные обновлены";
     }
     window.scrollTo(0, 0);
   } catch (err) {
