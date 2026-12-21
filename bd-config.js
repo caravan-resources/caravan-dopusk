@@ -7,7 +7,7 @@
 // После развёртывания сервера вписать его адрес в BD_API.
 // ═══════════════════════════════════════════════════════════════
 (function () {
-  var BD_API = "";   // ← адрес веб-приложения модуля (…/exec)
+  var BD_API = "https://script.google.com/macros/s/AKfycbyt5_291hvb_xoQ6VIezw5PwtoFz61RBu1HqDaFeZoMX45j0CH9ZsBOf5NzkwFUQmhzZA/exec";   // сервер модуля (таблица «БД — безопасное вождение пикапов»)
 
   function esc(s) {
     return String(s == null ? "" : s)
