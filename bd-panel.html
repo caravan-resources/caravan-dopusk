@@ -1844,29 +1844,32 @@ function certCardHTML(t) {
     </div>`;
   return `<div style="width:85.6mm;height:53.98mm;position:relative;break-inside:avoid;page-break-inside:avoid;border-radius:3mm;overflow:hidden;
     background:#fff;border:.3mm solid #6B7280;font-family:Arial,Helvetica,sans-serif;color:#111;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
-    <div style="height:16.5mm;flex-shrink:0;background:linear-gradient(180deg,#1F2A3C 0%,#0B1A35 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative">
-      <img src="${BD.LOGO}" style="height:9.2mm;width:auto;object-fit:contain">
-      <div style="width:36mm;height:.25mm;background:#C9A227;margin:.3mm 0 1mm"></div>
-      <div style="font-family:Georgia,'Times New Roman',serif;font-size:10pt;color:#E5E7EB;letter-spacing:.01em;line-height:1">Сертификат об окончании курса</div>
-      <div style="position:absolute;right:2mm;top:1.3mm;font-size:4.6pt;color:#F4A52A;font-weight:700">№ ${esc(t.certNo)}</div>
+    <div style="height:17.5mm;flex-shrink:0;background:linear-gradient(180deg,#1F2A3C 0%,#0B1A35 100%);position:relative">
+      <img src="${BD.LOGO}" style="position:absolute;left:-3.6mm;top:.2mm;height:7mm;width:auto;object-fit:contain">
+      <div style="position:absolute;right:2.2mm;top:1.3mm;font-size:8pt;color:#F4A52A;font-weight:700;letter-spacing:.02em;white-space:nowrap">№ ${esc(t.certNo)}</div>
+      <div style="position:absolute;left:0;right:0;bottom:1.2mm;display:flex;flex-direction:column;align-items:center;font-family:Georgia,'Times New Roman',serif;line-height:1.05">
+        <div style="font-size:9.4pt;color:#E5E7EB">Сертификат об окончании курса</div>
+        <div style="width:34mm;height:.25mm;background:#C9A227;margin:.5mm 0 .6mm"></div>
+        <div style="font-size:10pt;color:#F4D27A;font-weight:700">«Безопасное вождение»</div>
+      </div>
     </div>
     <div style="display:flex;${B}">
       <div style="width:16.5mm;flex-shrink:0;border-right:.25mm solid #9CA3AF;overflow:hidden">${photo}</div>
       <div style="flex:1;min-width:0">
-        ${row(5, `<span class="card-fit1" style="font-size:8.8pt;font-weight:700;white-space:nowrap">${esc(t.fio)}</span>`)}
-        ${row(4.4, `<span class="card-fit1" style="font-size:7pt;white-space:nowrap">${esc(e.org || "")}</span>`)}
-        ${row(4.4, `<span class="card-fit1" style="font-size:7pt;white-space:nowrap">${esc(siteLine(e.site))}</span>`)}
-        ${row(4.4, VEHICLE_TYPES.map(([k, l]) => `<span style="display:inline-flex;align-items:center;font-size:4.9pt;color:#374151;white-space:nowrap;margin:0 .8mm">${box(veh.includes(k))}${l}</span>`).join(""), "justify-content:space-between;padding:0 .6mm")}
-        ${row(4.4, `<span class="card-fit1" style="font-size:6.8pt;white-space:nowrap">${isFemale(t.fio) ? "Окончила" : "Окончил"} успешно курс по Безопасному вождению</span>`, "border-bottom:none")}
+        ${row(5.6, `<span class="card-fit1" style="font-size:10.5pt;font-weight:700;white-space:nowrap">${esc(t.fio)}</span>`)}
+        ${row(4.9, `<span class="card-fit1" style="font-size:8.6pt;font-weight:600;white-space:nowrap">${esc(e.org || "")}</span>`)}
+        ${row(4.9, `<span class="card-fit1" style="font-size:8.6pt;font-weight:600;white-space:nowrap">${esc(siteLine(e.site))}</span>`)}
+        ${row(4, VEHICLE_TYPES.map(([k, l]) => `<span style="display:inline-flex;align-items:center;font-size:4.9pt;color:#374151;white-space:nowrap;margin:0 .8mm">${box(veh.includes(k))}${l}</span>`).join(""), "justify-content:space-between;padding:0 .6mm")}
+        ${row(3.9, `<span class="card-fit1" style="font-size:6.4pt;white-space:nowrap">${isFemale(t.fio) ? "Окончила" : "Окончил"} успешно курс по Безопасному вождению</span>`, "border-bottom:none")}
       </div>
     </div>
-    <div style="display:flex;height:8.6mm;flex-shrink:0;${B}">
+    <div style="display:flex;height:7.8mm;flex-shrink:0;${B}">
       ${cell("Дата выдачи", fmt(t.date))}
       ${cell("Инструктор", esc(shortFio(t.instructor || s.instructorName || "")))}
       ${cell("Подпись", "")}
       ${cell("Годен до", fmt(t.validUntil), true)}
     </div>
-    <div style="flex:1;padding:.9mm 1.8mm;font-size:4.5pt;line-height:1.3;color:#374151;font-style:italic;overflow:hidden">
+    <div style="flex:1;padding:.7mm 1.8mm;font-size:4.5pt;line-height:1.25;color:#374151;font-style:italic;overflow:hidden">
       <b style="text-decoration:underline">Примечание:</b> Сертификат действителен только при наличии действующего водительского удостоверения
       и (для машинистов) удостоверения тракториста-машиниста.
     </div>
