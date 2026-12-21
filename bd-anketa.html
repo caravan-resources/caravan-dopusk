@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Анкета — безопасное вождение пикапа</title>
+<title>Анкета — безопасное вождение</title>
 <style>
 :root { --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A; --red:#DC2626; --redbg:#FEF2F2;
   --green:#16A34A; --greenbg:#F0FDF4; --gray:#64748B; --light:#F1F5F9; --border:#E2E8F0; }
@@ -31,6 +31,12 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
 .photo-prev { width:72px; height:72px; border-radius:50%; background:var(--light); overflow:hidden;
   display:flex; align-items:center; justify-content:center; font-size:28px; flex-shrink:0; }
 .photo-prev img { width:100%; height:100%; object-fit:cover; }
+.scans { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
+.scan { border:1.5px dashed var(--border); border-radius:10px; aspect-ratio:1.58; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:4px; cursor:pointer; overflow:hidden; background:var(--light);
+  font-size:12px; font-weight:700; color:var(--gray); text-align:center; padding:4px; }
+.scan.has { border-style:solid; border-color:var(--green); padding:0; }
+.scan img { width:100%; height:100%; object-fit:cover; }
 .btn { width:100%; padding:15px; border:none; border-radius:12px; background:var(--gold); color:var(--navy);
   font-size:16px; font-weight:800; cursor:pointer; }
 .btn:disabled { opacity:.6; }
@@ -48,7 +54,7 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
 <body>
 
 <div class="header">
-  <h1>🚙 Анкета водителя пикапа</h1>
+  <h1>🚙 Анкета — безопасное вождение</h1>
   <p id="hdrSub">Обучение безопасному вождению</p>
 </div>
 
@@ -95,6 +101,14 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <label class="f">На каком пикапе ездите</label>
     <input type="text" id="pickupModel" list="pickupList" placeholder="Например: Toyota Hilux">
     <datalist id="pickupList"></datalist>
+    <label class="f">Фото водительского удостоверения <span class="req">*</span></label>
+    <div class="scans">
+      <div class="scan" id="scanFrontBox" data-side="front"><span style="font-size:22px">🪪</span>Лицевая сторона</div>
+      <div class="scan" id="scanBackBox" data-side="back"><span style="font-size:22px">🔄</span>Оборотная сторона</div>
+    </div>
+    <div class="hint">Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
+    <div class="hint" id="scanStatus"></div>
+    <input type="file" id="scanFile" accept="image/*" capture="environment" style="display:none">
   </div>
 
   <div class="card">
@@ -135,6 +149,8 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
 <script src="bd-config.js"></script>
 <script>
 let photoBase64 = "";
+const SCANS = { front: "", back: "" };
+let scanSide = "front";
 
 function initForm() {
   const sel = document.getElementById("orgSel");
@@ -158,6 +174,12 @@ function initForm() {
     e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12);
   });
   document.getElementById("photoFile").addEventListener("change", onPhoto);
+  document.querySelectorAll(".scan").forEach(el => el.addEventListener("click", () => {
+    scanSide = el.dataset.side;
+    const f = document.getElementById("scanFile");
+    f.value = ""; f.click();
+  }));
+  document.getElementById("scanFile").addEventListener("change", onScan);
   document.getElementById("testLink").href = BD.pageUrl("bd-test.html");
   BD.api("anketaMeta", {}, { noRetry: true }).then(r => {
     if (r && r.ok && r.orgName) document.getElementById("hdrSub").textContent = "Обучение безопасному вождению · " + r.orgName;
@@ -178,6 +200,27 @@ async function onPhoto(e) {
     st.textContent = "✓ Фото готово, отправится вместе с анкетой";
   } catch (err) {
     photoBase64 = "";
+    st.style.color = "var(--red)";
+    st.textContent = err.message;
+  }
+}
+
+async function onScan(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const side = scanSide;
+  const box = document.getElementById(side === "front" ? "scanFrontBox" : "scanBackBox");
+  const st = document.getElementById("scanStatus");
+  st.style.color = "var(--gray)";
+  st.textContent = "Обработка снимка…";
+  try {
+    const r = await BD.compressPhoto(f, 1600);
+    SCANS[side] = r.base64;
+    box.classList.add("has");
+    box.innerHTML = `<img src="${r.dataUrl}" alt="">`;
+    st.style.color = "var(--green)";
+    st.textContent = SCANS.front && SCANS.back ? "✓ Обе стороны готовы" : "✓ Готово. Нужна ещё " + (SCANS.front ? "оборотная" : "лицевая") + " сторона";
+  } catch (err) {
     st.style.color = "var(--red)";
     st.textContent = err.message;
   }
@@ -209,6 +252,7 @@ async function submitForm() {
   if (!a.org) return showErr("Выберите организацию");
   if (!a.position) return showErr("Укажите должность");
   if (!a.licenseNo) return showErr("Укажите номер водительского удостоверения");
+  if (!SCANS.front || !SCANS.back) return showErr("Сфотографируйте водительское удостоверение с двух сторон");
   if (!a.consent) return showErr("Отметьте согласие на обработку персональных данных");
 
   document.getElementById("msg").className = "msg";
@@ -216,7 +260,8 @@ async function submitForm() {
   btn.disabled = true;
   btn.textContent = "Отправка…";
   try {
-    const r = await BD.api("submitAnketa", { anketa: a, photoBase64: photoBase64, photoMime: "image/jpeg" }, { timeout: 90000 });
+    const r = await BD.api("submitAnketa", { anketa: a, photoBase64: photoBase64, photoMime: "image/jpeg",
+      scanFront: SCANS.front, scanBack: SCANS.back }, { timeout: 120000, tries: 1 });
     if (!r.ok) throw new Error(r.error || "Ошибка сервера");
     document.getElementById("formWrap").style.display = "none";
     document.getElementById("doneWrap").style.display = "block";
