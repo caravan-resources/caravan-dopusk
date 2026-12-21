@@ -71,7 +71,7 @@ textarea { width:100%; resize:vertical; }
 
 table.t { width:100%; border-collapse:collapse; font-size:13px; }
 table.t th { text-align:left; font-size:11px; color:var(--gray); text-transform:uppercase; letter-spacing:.03em;
-  padding:8px; border-bottom:2px solid var(--border); white-space:nowrap; position:sticky; top:44px; background:#fff; }
+  padding:8px; border-bottom:2px solid var(--border); white-space:nowrap; background:#fff; }
 table.t td { padding:8px; border-bottom:1px solid var(--border); vertical-align:middle; }
 table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC; }
 .tbl-wrap { overflow-x:auto; }
@@ -618,7 +618,7 @@ function renderEmployees() {
         <td><b>${esc(e.fio)}</b><div class="muted">${esc(e.phone)}</div></td>
         <td class="muted">${esc(e.iin)}</td>
         <td>${esc(e.org)}<div class="muted">${esc(e.position)}${e.site ? " · " + esc(e.site) : ""}</div></td>
-        <td class="muted">${esc(e.licenseCats)} ${e.licenseScanFront && e.licenseScanBack ? `<span title="Скан ВУ есть">🪪</span>` : `<span title="Нет скана ВУ" style="color:var(--orange)">⚠ нет скана</span>`}${e.drivingYears ? `<div>стаж ${esc(e.drivingYears)} л.</div>` : ""}</td>
+        <td class="muted">${esc(e.licenseCats)}<div>${e.licenseScanFront && e.licenseScanBack ? `<span title="Скан ВУ есть">🪪</span>` : `<span title="Нет скана ВУ" style="color:var(--orange)">⚠ нет скана</span>`}</div>${e.drivingYears ? `<div>стаж ${esc(e.drivingYears)} л.</div>` : ""}</td>
         <td>${empStatusPill(e.status)}</td>
         <td>${statusPill(st)}${st.cert ? `<div class="muted">до ${fmt(st.cert.validUntil)}</div>` : ""}</td>
         <td>${bp ? `<span class="pill ok">${esc(bp.percent)}%</span>` : `<span class="muted">—</span>`}</td>
