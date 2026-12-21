@@ -107,22 +107,22 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <label class="f">Марка и модель автомобиля</label>
     <input type="text" id="pickupModel" list="pickupList" placeholder="Например: Toyota Hilux">
     <datalist id="pickupList"></datalist>
-    <label class="f">Фото водительского удостоверения (лицевая сторона) <span class="req">*</span></label>
+    <label class="f">Снимок водительского удостоверения — самого документа, лицевая сторона <span class="req">*</span></label>
     <div class="scans" style="grid-template-columns:1fr">
       <div class="scan" id="scanFrontBox" data-side="front"><span style="font-size:22px">🪪</span>Лицевая сторона</div>
     </div>
-    <div class="hint">Можно сфотографировать или выбрать готовый скан (фото или PDF). Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
+    <div class="hint"><b>Здесь нужен документ, а не ваше лицо</b> — своё фото загрузите ниже, в «Фото для сертификата». Можно сфотографировать или выбрать готовый скан (фото или PDF). Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
     <div class="hint" id="scanStatus"></div>
     <input type="file" id="scanFile" accept="image/*,application/pdf,.pdf" style="display:none">
   </div>
 
   <div class="card">
-    <h2>Фото для удостоверения</h2>
+    <h2>Фото для сертификата <span class="req">*</span></h2>
     <div class="photo-row">
       <div class="photo-prev" id="photoPrev">👤</div>
       <div>
         <button class="btn-light" type="button" onclick="document.getElementById('photoFile').click()">📷 Сделать / выбрать фото</button>
-        <div class="hint">Лицо анфас, светлый фон, без очков и головного убора.</div>
+        <div class="hint">Ваше лицо анфас, светлый фон, без очков и головного убора. Это фото будет на сертификате.</div>
       </div>
     </div>
     <input type="file" id="photoFile" accept="image/*" capture="user" style="display:none">
@@ -254,6 +254,7 @@ async function submitForm() {
   if (a.fio.split(" ").length < 2) return showErr("Укажите ФИО полностью");
   if (a.iin.length !== 12) return showErr("ИИН должен состоять из 12 цифр");
   if (!a.vehicleType) return showErr("Отметьте тип автомобиля, которым управляете");
+  if (!photoBase64) return showErr("Добавьте своё фото для сертификата");
   if (a.phone.replace(/\D/g, "").length < 10) return showErr("Укажите телефон");
   if (!a.org) return showErr("Выберите организацию");
   if (!a.position) return showErr("Укажите должность");

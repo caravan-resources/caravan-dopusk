@@ -747,7 +747,10 @@ function openEmployee(id) {
               ${(sd === "front" ? e.licenseScanFront : e.licenseScanBack) ? "загрузка…" : "нет скана"}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
               <span class="muted">${sd === "front" ? "Лицевая" : "Оборотная"}</span>
-              <button class="btn ghost sm" data-scan-up="${sd}">📷 Загрузить</button>
+              <span style="display:flex;gap:6px">
+                ${(sd === "front" ? e.licenseScanFront : e.licenseScanBack) ? `<button class="btn ghost sm" data-scan-tophoto="${sd}" title="Если вместо ВУ загружено фото человека">👤 В фото сотрудника</button>` : ""}
+                <button class="btn ghost sm" data-scan-up="${sd}">📷 Загрузить</button>
+              </span>
             </div></div>`).join("")}
         </div>
         <input type="file" id="scanUpFile" accept="image/*,application/pdf,.pdf" style="display:none">` : ""}
@@ -834,6 +837,17 @@ function initScanSlots(empId) {
       box.onclick = () => showScanBig(src);
     } catch (e) { box.textContent = e.message; }
   });
+  // Работник по ошибке загрузил своё лицо вместо ВУ — переносим снимок в фото сотрудника
+  document.querySelectorAll("[data-scan-tophoto]").forEach(b => b.addEventListener("click", async () => {
+    const emp = empById(empId); if (!emp) return;
+    const fid = b.dataset.scanTophoto === "front" ? emp.licenseScanFront : emp.licenseScanBack;
+    if (!confirm("Сделать этот снимок фото сотрудника (для сертификата)?\nПотом загрузите настоящий скан ВУ кнопкой «📷 Загрузить».")) return;
+    try {
+      const src = await loadScan(fid);
+      const blob = await (await fetch(src)).blob();
+      await uploadEmpPhoto(empId, new File([blob], "photo.jpg", { type: blob.type || "image/jpeg" }));
+    } catch (e) { toast(e.message, true); }
+  }));
   let side = "front";
   const inp = document.getElementById("scanUpFile");
   document.querySelectorAll("[data-scan-up]").forEach(b => b.addEventListener("click", () => {
