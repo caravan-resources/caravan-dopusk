@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Анкета — безопасное вождение пикапа</title>
+<style>
+:root { --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A; --red:#DC2626; --redbg:#FEF2F2;
+  --green:#16A34A; --greenbg:#F0FDF4; --gray:#64748B; --light:#F1F5F9; --border:#E2E8F0; }
+* { box-sizing:border-box; }
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:var(--light);
+  color:var(--navy); margin:0; }
+.header { background:var(--navy); color:#fff; padding:18px 18px 16px; }
+.header h1 { font-size:18px; margin:0; font-weight:800; }
+.header p { font-size:12px; margin:4px 0 0; color:rgba(255,255,255,.65); }
+.wrap { max-width:560px; margin:0 auto; padding:16px; }
+.card { background:#fff; border-radius:14px; padding:16px; margin-bottom:14px; }
+.card h2 { font-size:14px; margin:0 0 12px; font-weight:800; }
+label.f { display:block; font-size:12px; font-weight:700; color:var(--gray); margin:10px 0 4px; }
+label.f .req { color:var(--red); }
+input[type=text], input[type=tel], input[type=date], input[type=number], select, textarea {
+  width:100%; padding:12px; border:1.5px solid var(--border); border-radius:10px; font-size:16px;
+  font-family:inherit; background:#fff; color:var(--navy); }
+input:focus, select:focus { outline:none; border-color:var(--navy2); }
+.hint { font-size:11px; color:var(--gray); margin-top:4px; }
+.cats { display:flex; flex-wrap:wrap; gap:6px; }
+.cats label { display:flex; align-items:center; gap:5px; border:1.5px solid var(--border); border-radius:99px;
+  padding:7px 12px; font-size:14px; font-weight:700; cursor:pointer; user-select:none; }
+.cats input { accent-color:var(--navy2); }
+.photo-row { display:flex; align-items:center; gap:12px; }
+.photo-prev { width:72px; height:72px; border-radius:50%; background:var(--light); overflow:hidden;
+  display:flex; align-items:center; justify-content:center; font-size:28px; flex-shrink:0; }
+.photo-prev img { width:100%; height:100%; object-fit:cover; }
+.btn { width:100%; padding:15px; border:none; border-radius:12px; background:var(--gold); color:var(--navy);
+  font-size:16px; font-weight:800; cursor:pointer; }
+.btn:disabled { opacity:.6; }
+.btn-light { background:var(--light); color:var(--navy); padding:10px 14px; width:auto; font-size:14px; border-radius:10px; border:none; font-weight:700; cursor:pointer; }
+.consent { display:flex; gap:10px; align-items:flex-start; font-size:13px; line-height:1.4; }
+.consent input { width:20px; height:20px; flex-shrink:0; margin-top:1px; accent-color:var(--navy2); }
+.msg { padding:12px; border-radius:10px; font-size:14px; margin-top:12px; display:none; }
+.msg.err { background:var(--redbg); color:var(--red); display:block; }
+.done { text-align:center; padding:30px 16px; }
+.done .ico { font-size:56px; }
+.done h2 { font-size:20px; margin:10px 0 6px; }
+.done p { color:var(--gray); font-size:14px; line-height:1.5; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🚙 Анкета водителя пикапа</h1>
+  <p id="hdrSub">Обучение безопасному вождению</p>
+</div>
+
+<div class="wrap" id="formWrap">
+  <div class="card">
+    <h2>Личные данные</h2>
+    <label class="f">ФИО полностью <span class="req">*</span></label>
+    <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество">
+    <label class="f">ИИН <span class="req">*</span></label>
+    <input type="tel" id="iin" inputmode="numeric" maxlength="12" placeholder="12 цифр">
+    <div class="hint">По ИИН вас найдут при сдаче теста. Если заполните анкету повторно — данные обновятся.</div>
+    <label class="f">Дата рождения</label>
+    <input type="date" id="birthDate">
+    <label class="f">Телефон <span class="req">*</span></label>
+    <input type="tel" id="phone" inputmode="tel" placeholder="+7 7__ ___ __ __">
+  </div>
+
+  <div class="card">
+    <h2>Работа</h2>
+    <label class="f">Организация <span class="req">*</span></label>
+    <select id="orgSel"></select>
+    <input type="text" id="orgOther" placeholder="Название организации" style="display:none;margin-top:8px">
+    <label class="f">Должность <span class="req">*</span></label>
+    <input type="text" id="position" placeholder="Например: горный мастер">
+    <label class="f">Подразделение / служба</label>
+    <input type="text" id="dept" placeholder="Например: ДГР, служба главного механика">
+    <label class="f">Участок</label>
+    <select id="site">
+      <option value="">— выберите —</option>
+      <option>Алмалы</option><option>Ашыктас</option><option>Другой</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <h2>Водительское удостоверение</h2>
+    <label class="f">Номер ВУ <span class="req">*</span></label>
+    <input type="text" id="licenseNo" placeholder="Серия и номер">
+    <label class="f">Дата выдачи ВУ</label>
+    <input type="date" id="licenseDate">
+    <label class="f">Категории</label>
+    <div class="cats" id="cats"></div>
+    <label class="f">Стаж вождения, лет</label>
+    <input type="number" id="drivingYears" min="0" max="70" inputmode="numeric">
+    <label class="f">На каком пикапе ездите</label>
+    <input type="text" id="pickupModel" list="pickupList" placeholder="Например: Toyota Hilux">
+    <datalist id="pickupList"></datalist>
+  </div>
+
+  <div class="card">
+    <h2>Фото для удостоверения</h2>
+    <div class="photo-row">
+      <div class="photo-prev" id="photoPrev">👤</div>
+      <div>
+        <button class="btn-light" type="button" onclick="document.getElementById('photoFile').click()">📷 Сделать / выбрать фото</button>
+        <div class="hint">Лицо анфас, светлый фон, без очков и головного убора.</div>
+      </div>
+    </div>
+    <input type="file" id="photoFile" accept="image/*" capture="user" style="display:none">
+    <div class="hint" id="photoStatus"></div>
+  </div>
+
+  <div class="card">
+    <label class="consent">
+      <input type="checkbox" id="consent">
+      <span>Даю согласие на сбор и обработку моих персональных данных (ФИО, ИИН, контакты, данные водительского удостоверения, фото) для учёта обучения безопасному вождению, согласно Закону РК «О персональных данных и их защите».</span>
+    </label>
+  </div>
+
+  <button class="btn" id="sendBtn" onclick="submitForm()">Отправить анкету</button>
+  <div class="msg" id="msg"></div>
+  <div style="height:30px"></div>
+</div>
+
+<div class="wrap" id="doneWrap" style="display:none">
+  <div class="card done">
+    <div class="ico">✅</div>
+    <h2 id="doneTitle">Анкета отправлена</h2>
+    <p id="doneText">Инструктор по безопасному вождению увидит её в своей базе.<br>Если вам дали ссылку на тест — можете проходить его, войдя по ИИН.</p>
+    <a id="testLink" class="btn" style="display:block;text-decoration:none;margin-top:16px">Перейти к тесту</a>
+  </div>
+</div>
+
+<script src="orgs.js"></script>
+<script src="bd-config.js"></script>
+<script>
+let photoBase64 = "";
+
+function initForm() {
+  const sel = document.getElementById("orgSel");
+  const opts = ['<option value="">— выберите —</option>'];
+  if (window.ORGS) {
+    opts.push('<optgroup label="Свои ТОО">');
+    ORGS.OWN.forEach(o => opts.push(`<option>${BD.esc(o.name)}</option>`));
+    opts.push('</optgroup><optgroup label="Подрядчики">');
+    ORGS.contractorNames().forEach(n => opts.push(`<option>${BD.esc(n)}</option>`));
+    opts.push('</optgroup>');
+  }
+  opts.push('<option value="__other__">Другая организация…</option>');
+  sel.innerHTML = opts.join("");
+  sel.addEventListener("change", () => {
+    document.getElementById("orgOther").style.display = sel.value === "__other__" ? "block" : "none";
+  });
+  document.getElementById("cats").innerHTML = BD.CATEGORIES.map(c =>
+    `<label><input type="checkbox" value="${c}" ${c === "B" ? "checked" : ""}>${c}</label>`).join("");
+  document.getElementById("pickupList").innerHTML = BD.PICKUP_MODELS.map(m => `<option value="${BD.esc(m)}">`).join("");
+  document.getElementById("iin").addEventListener("input", e => {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12);
+  });
+  document.getElementById("photoFile").addEventListener("change", onPhoto);
+  document.getElementById("testLink").href = BD.pageUrl("bd-test.html");
+  BD.api("anketaMeta", {}, { noRetry: true }).then(r => {
+    if (r && r.ok && r.orgName) document.getElementById("hdrSub").textContent = "Обучение безопасному вождению · " + r.orgName;
+  }).catch(() => {});
+}
+
+async function onPhoto(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const st = document.getElementById("photoStatus");
+  st.style.color = "var(--gray)";
+  st.textContent = "Обработка фото…";
+  try {
+    const r = await BD.compressPhoto(f, 800);
+    photoBase64 = r.base64;
+    document.getElementById("photoPrev").innerHTML = `<img src="${r.dataUrl}" alt="">`;
+    st.style.color = "var(--green)";
+    st.textContent = "✓ Фото готово, отправится вместе с анкетой";
+  } catch (err) {
+    photoBase64 = "";
+    st.style.color = "var(--red)";
+    st.textContent = err.message;
+  }
+}
+
+function val(id) { return document.getElementById(id).value.trim(); }
+
+function showErr(t) {
+  const m = document.getElementById("msg");
+  m.className = "msg err";
+  m.textContent = t;
+  m.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function submitForm() {
+  const orgSel = val("orgSel");
+  const org = orgSel === "__other__" ? val("orgOther") : orgSel;
+  const a = {
+    fio: val("fio").replace(/\s+/g, " "), iin: val("iin"), birthDate: val("birthDate"), phone: val("phone"),
+    org: org, position: val("position"), dept: val("dept"), site: val("site"),
+    licenseNo: val("licenseNo"), licenseDate: val("licenseDate"),
+    licenseCats: Array.from(document.querySelectorAll("#cats input:checked")).map(i => i.value).join(", "),
+    drivingYears: val("drivingYears"), pickupModel: val("pickupModel"),
+    consent: document.getElementById("consent").checked
+  };
+  if (a.fio.split(" ").length < 2) return showErr("Укажите ФИО полностью");
+  if (a.iin.length !== 12) return showErr("ИИН должен состоять из 12 цифр");
+  if (a.phone.replace(/\D/g, "").length < 10) return showErr("Укажите телефон");
+  if (!a.org) return showErr("Выберите организацию");
+  if (!a.position) return showErr("Укажите должность");
+  if (!a.licenseNo) return showErr("Укажите номер водительского удостоверения");
+  if (!a.consent) return showErr("Отметьте согласие на обработку персональных данных");
+
+  document.getElementById("msg").className = "msg";
+  const btn = document.getElementById("sendBtn");
+  btn.disabled = true;
+  btn.textContent = "Отправка…";
+  try {
+    const r = await BD.api("submitAnketa", { anketa: a, photoBase64: photoBase64, photoMime: "image/jpeg" }, { timeout: 90000 });
+    if (!r.ok) throw new Error(r.error || "Ошибка сервера");
+    document.getElementById("formWrap").style.display = "none";
+    document.getElementById("doneWrap").style.display = "block";
+    if (r.updated) {
+      document.getElementById("doneTitle").textContent = "Данные обновлены";
+      document.getElementById("doneText").innerHTML = "Вы уже были в базе — анкета обновлена.<br>Можно переходить к тесту.";
+    }
+    window.scrollTo(0, 0);
+  } catch (err) {
+    showErr(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Отправить анкету";
+  }
+}
+
+initForm();
+</script>
+</body>
+</html>

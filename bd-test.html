@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Тест — безопасное вождение пикапа</title>
+<style>
+:root { --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A; --red:#DC2626; --redbg:#FEF2F2;
+  --green:#16A34A; --greenbg:#F0FDF4; --gray:#64748B; --light:#F1F5F9; --border:#E2E8F0; }
+* { box-sizing:border-box; }
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; background:var(--light);
+  color:var(--navy); margin:0; }
+.header { background:var(--navy); color:#fff; padding:16px 18px; position:sticky; top:0; z-index:5;
+  display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.header h1 { font-size:16px; margin:0; font-weight:800; }
+.header p { font-size:12px; margin:3px 0 0; color:rgba(255,255,255,.65); }
+.timer { font-size:18px; font-weight:800; color:var(--gold); font-variant-numeric:tabular-nums; display:none; }
+.progress { height:4px; background:rgba(255,255,255,.15); position:sticky; top:0; }
+.wrap { max-width:640px; margin:0 auto; padding:16px; }
+.card { background:#fff; border-radius:14px; padding:16px; margin-bottom:12px; }
+input[type=tel] { width:100%; padding:14px; border:1.5px solid var(--border); border-radius:10px; font-size:20px;
+  text-align:center; letter-spacing:.1em; font-family:inherit; }
+.btn { width:100%; padding:15px; border:none; border-radius:12px; background:var(--gold); color:var(--navy);
+  font-size:16px; font-weight:800; cursor:pointer; margin-top:12px; display:block; text-align:center; text-decoration:none; }
+.btn:disabled { opacity:.6; }
+.btn.ghost { background:var(--light); }
+.err { background:var(--redbg); color:var(--red); padding:12px; border-radius:10px; font-size:14px; margin-top:12px; display:none; }
+.test-item { border:1.5px solid var(--border); border-radius:12px; padding:14px; margin-bottom:10px; cursor:pointer; }
+.test-item:hover { border-color:var(--navy2); }
+.test-item .t { font-weight:800; font-size:15px; }
+.test-item .m { font-size:12px; color:var(--gray); margin-top:4px; }
+.badge { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:99px; margin-left:6px; }
+.badge.ok { background:var(--greenbg); color:var(--green); }
+.badge.no { background:#FFF7ED; color:#C2410C; }
+.q { font-size:15px; font-weight:700; line-height:1.4; margin-bottom:10px; }
+.q .n { color:var(--gray); font-weight:800; margin-right:4px; }
+.opt { display:flex; gap:10px; align-items:flex-start; padding:11px 12px; border:1.5px solid var(--border);
+  border-radius:10px; margin-bottom:7px; cursor:pointer; font-size:14px; line-height:1.35; }
+.opt input { width:18px; height:18px; flex-shrink:0; margin-top:1px; accent-color:var(--navy2); }
+.opt.sel { border-color:var(--navy2); background:#EFF6FF; }
+.result { text-align:center; padding:24px 12px; }
+.result .big { font-size:52px; font-weight:900; }
+.result .ok { color:var(--green); }
+.result .no { color:var(--red); }
+.mist { font-size:13px; border-left:3px solid var(--red); padding:6px 10px; margin:8px 0; background:var(--redbg); border-radius:0 8px 8px 0; text-align:left; }
+.mist .y { color:var(--gray); font-size:12px; margin-top:3px; }
+.screen { display:none; }
+.screen.on { display:block; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1 id="hdrTitle">🚙 Тест: безопасное вождение</h1>
+    <p id="hdrSub">Вход по ИИН</p>
+  </div>
+  <div class="timer" id="timer"></div>
+</div>
+
+<div class="wrap">
+  <!-- Вход -->
+  <div class="screen on" id="sLogin">
+    <div class="card">
+      <div style="font-weight:800;margin-bottom:10px">Введите ваш ИИН</div>
+      <input type="tel" id="iin" inputmode="numeric" maxlength="12" placeholder="____________" autocomplete="off">
+      <button class="btn" id="loginBtn" onclick="lookup()">Войти</button>
+      <div class="err" id="loginErr"></div>
+      <a class="btn ghost" id="anketaLink" style="display:none">📝 Заполнить анкету</a>
+    </div>
+  </div>
+
+  <!-- Выбор теста -->
+  <div class="screen" id="sList">
+    <div class="card">
+      <div style="font-weight:800;margin-bottom:12px">Выберите тест</div>
+      <div id="testList"></div>
+      <button class="btn ghost" onclick="logout()">Выйти</button>
+    </div>
+  </div>
+
+  <!-- Тест -->
+  <div class="screen" id="sTest">
+    <div id="qList"></div>
+    <button class="btn" id="finishBtn" onclick="finish(false)">Завершить тест</button>
+    <div class="err" id="testErr"></div>
+    <div style="height:30px"></div>
+  </div>
+
+  <!-- Результат -->
+  <div class="screen" id="sResult">
+    <div class="card result" id="resultBox"></div>
+    <button class="btn" onclick="backToList()">К списку тестов</button>
+  </div>
+</div>
+
+<script src="bd-config.js"></script>
+<script>
+let IIN = "";
+let SESSION = null;     // { token, questions, timeLimitMin, title }
+let ANSWERS = [];
+let timerId = null, deadline = 0, submitting = false;
+
+function show(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === id));
+  window.scrollTo(0, 0);
+}
+
+function err(id, text) {
+  const e = document.getElementById(id);
+  e.textContent = text || "";
+  e.style.display = text ? "block" : "none";
+}
+
+document.getElementById("iin").addEventListener("input", e => {
+  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 12);
+});
+document.getElementById("iin").addEventListener("keydown", e => { if (e.key === "Enter") lookup(); });
+document.getElementById("anketaLink").href = BD.pageUrl("bd-anketa.html");
+
+async function lookup() {
+  const iin = document.getElementById("iin").value.trim();
+  err("loginErr", "");
+  document.getElementById("anketaLink").style.display = "none";
+  if (iin.length !== 12) return err("loginErr", "ИИН — 12 цифр");
+  const btn = document.getElementById("loginBtn");
+  btn.disabled = true; btn.textContent = "Проверка…";
+  try {
+    const r = await BD.api("testLookup", { iin });
+    if (!r.ok) {
+      err("loginErr", r.error || "Ошибка");
+      if (r.notFound) document.getElementById("anketaLink").style.display = "block";
+      return;
+    }
+    IIN = iin;
+    renderList(r);
+  } catch (e) {
+    err("loginErr", e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Войти";
+  }
+}
+
+function renderList(r) {
+  document.getElementById("hdrSub").textContent = r.fio;
+  const box = document.getElementById("testList");
+  if (!r.tests.length) {
+    box.innerHTML = `<div style="color:var(--gray);font-size:14px">Сейчас нет доступных тестов. Обратитесь к инструктору.</div>`;
+  } else {
+    box.innerHTML = r.tests.map(t => `
+      <div class="test-item" data-id="${BD.esc(t.id)}">
+        <div class="t">${BD.esc(t.title)}
+          ${t.passed ? '<span class="badge ok">сдан</span>' : t.attempts ? '<span class="badge no">не сдан</span>' : ""}</div>
+        <div class="m">${t.count} вопросов · проходной балл ${t.passPercent}%${t.timeLimitMin ? " · " + t.timeLimitMin + " мин" : ""}${t.attempts ? " · попыток: " + t.attempts + (t.best != null ? ", лучший " + t.best + "%" : "") : ""}</div>
+      </div>`).join("");
+    box.querySelectorAll(".test-item").forEach(el => el.addEventListener("click", () => start(el.dataset.id)));
+  }
+  show("sList");
+}
+
+function logout() {
+  IIN = ""; document.getElementById("iin").value = "";
+  document.getElementById("hdrSub").textContent = "Вход по ИИН";
+  show("sLogin");
+}
+
+async function start(testId) {
+  const box = document.getElementById("testList");
+  box.style.opacity = ".5";
+  try {
+    const r = await BD.api("startTest", { iin: IIN, testId });
+    if (!r.ok) { alert(r.error || "Ошибка"); return; }
+    SESSION = r;
+    ANSWERS = r.questions.map(() => null);
+    submitting = false;
+    renderTest();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    box.style.opacity = "1";
+  }
+}
+
+function renderTest() {
+  document.getElementById("hdrTitle").textContent = SESSION.title;
+  document.getElementById("qList").innerHTML = SESSION.questions.map((q, i) => `
+    <div class="card">
+      <div class="q"><span class="n">${i + 1}.</span>${BD.esc(q.q)}</div>
+      ${q.opts.map((o, j) => `
+        <label class="opt" data-q="${i}" data-o="${j}">
+          <input type="radio" name="q${i}" value="${j}"><span>${BD.esc(o)}</span>
+        </label>`).join("")}
+    </div>`).join("");
+  document.querySelectorAll("#qList .opt").forEach(el => {
+    el.addEventListener("change", () => {
+      const qi = Number(el.dataset.q);
+      ANSWERS[qi] = Number(el.dataset.o);
+      document.querySelectorAll(`#qList .opt[data-q="${qi}"]`).forEach(x => x.classList.toggle("sel", x === el));
+      updateFinishLabel();
+    });
+  });
+  err("testErr", "");
+  updateFinishLabel();
+  startTimer();
+  show("sTest");
+}
+
+function updateFinishLabel() {
+  const done = ANSWERS.filter(a => a != null).length;
+  document.getElementById("finishBtn").textContent = `Завершить тест (${done} из ${ANSWERS.length})`;
+}
+
+function startTimer() {
+  clearInterval(timerId);
+  const t = document.getElementById("timer");
+  if (!SESSION.timeLimitMin) { t.style.display = "none"; return; }
+  deadline = Date.now() + SESSION.timeLimitMin * 60000;
+  t.style.display = "block";
+  const tick = () => {
+    const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    t.textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0");
+    t.style.color = left < 60 ? "#FCA5A5" : "";
+    if (left === 0) { clearInterval(timerId); finish(true); }
+  };
+  tick();
+  timerId = setInterval(tick, 1000);
+}
+
+async function finish(auto) {
+  if (submitting) return;
+  const empty = ANSWERS.filter(a => a == null).length;
+  if (!auto && empty && !confirm(`Без ответа: ${empty}. Всё равно завершить?`)) return;
+  submitting = true;
+  const btn = document.getElementById("finishBtn");
+  btn.disabled = true; btn.textContent = "Проверка…";
+  try {
+    const r = await BD.api("submitTest", { token: SESSION.token, answers: ANSWERS }, { tries: 3, timeout: 60000 });
+    if (!r.ok) throw new Error(r.error || "Ошибка");
+    clearInterval(timerId);
+    document.getElementById("timer").style.display = "none";
+    renderResult(r);
+  } catch (e) {
+    submitting = false;
+    err("testErr", e.message + ". Ответы не потеряны — нажмите «Завершить» ещё раз.");
+  } finally {
+    btn.disabled = false; updateFinishLabel();
+  }
+}
+
+function renderResult(r) {
+  const cls = r.passed ? "ok" : "no";
+  document.getElementById("resultBox").innerHTML = `
+    <div class="big ${cls}">${r.percent}%</div>
+    <div style="font-size:18px;font-weight:800;margin:6px 0" class="${cls}">${r.passed ? "Тест сдан" : "Тест не сдан"}</div>
+    <div style="color:var(--gray);font-size:14px">Правильных ответов: ${r.score} из ${r.total} · нужно ${r.passPercent}%</div>
+    ${r.late ? '<div style="color:var(--red);font-size:13px;margin-top:8px">Время на тест превышено — результат не засчитан.</div>' : ""}
+    ${r.mistakes.length ? `<div style="margin-top:18px;font-weight:800;text-align:left">Ошибки:</div>` +
+      r.mistakes.map(m => `<div class="mist">${BD.esc(m.q)}<div class="y">Ваш ответ: ${BD.esc(m.chosen || "— без ответа —")}</div></div>`).join("") : ""}`;
+  show("sResult");
+}
+
+async function backToList() {
+  document.getElementById("hdrTitle").textContent = "🚙 Тест: безопасное вождение";
+  SESSION = null;
+  try {
+    const r = await BD.api("testLookup", { iin: IIN });
+    if (r.ok) return renderList(r);
+  } catch (e) {}
+  logout();
+}
+
+window.addEventListener("beforeunload", e => {
+  if (SESSION && !submitting && document.getElementById("sTest").classList.contains("on")) {
+    e.preventDefault(); e.returnValue = "";
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Безопасное вождение пикапов — панель инструктора</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root {
+  --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A;
+  --red:#DC2626; --redbg:#FEF2F2; --orange:#EA580C; --orangebg:#FFF7ED;
+  --yellow:#B45309; --yellowbg:#FFFBEB; --green:#16A34A; --greenbg:#F0FDF4;
+  --blue:#1D4ED8; --bluebg:#EFF6FF;
+  --gray:#64748B; --light:#F1F5F9; --border:#E2E8F0;
+}
+* { box-sizing:border-box; }
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  background:var(--light); color:var(--navy); margin:0; min-height:100vh; }
+button { font-family:inherit; }
+#loginScreen { display:flex; align-items:center; justify-content:center; min-height:100vh; padding:16px; }
+.login-box { background:#fff; border-radius:16px; padding:36px; width:340px; max-width:100%; text-align:center;
+  box-shadow:0 10px 40px rgba(0,0,0,.1); }
+.login-box .logo { font-size:40px; margin-bottom:8px; }
+.login-box h1 { font-size:17px; margin:0; font-weight:800; }
+.login-box p { font-size:12px; color:var(--gray); margin:4px 0 20px; }
+.login-box input { width:100%; padding:12px; border:1.5px solid var(--border); border-radius:10px; font-size:18px;
+  margin-bottom:12px; text-align:center; letter-spacing:.2em; }
+.login-err { color:var(--red); font-size:12px; margin-top:10px; min-height:16px; }
+
+#app { display:none; }
+.header { background:var(--navy); color:#fff; padding:14px 22px; display:flex; justify-content:space-between;
+  align-items:center; flex-wrap:wrap; gap:8px; }
+.header h1 { font-size:16px; font-weight:800; margin:0; }
+.header p { font-size:11px; color:rgba(255,255,255,.6); margin:2px 0 0; }
+.header .hbtn { background:rgba(255,255,255,.1); color:#fff; border:none; padding:8px 14px; border-radius:8px;
+  cursor:pointer; font-size:13px; }
+.navbar { background:#fff; border-bottom:1px solid var(--border); padding:0 14px; display:flex; gap:2px; overflow-x:auto;
+  position:sticky; top:0; z-index:20; }
+.navbar button { background:none; border:none; padding:13px 13px; font-size:13px; font-weight:700; color:var(--gray);
+  cursor:pointer; white-space:nowrap; border-bottom:3px solid transparent; }
+.navbar button.active { color:var(--navy); border-bottom-color:var(--gold); }
+.navbar .cnt { background:var(--red); color:#fff; border-radius:99px; font-size:10px; padding:1px 6px; margin-left:4px; }
+.wrap { max-width:1200px; margin:0 auto; padding:18px; }
+.screen { display:none; }
+.screen.active { display:block; }
+
+.panel { background:#fff; border-radius:14px; padding:18px; margin-bottom:16px; }
+.panel-title { font-size:14px; font-weight:800; margin-bottom:12px; display:flex; justify-content:space-between;
+  align-items:center; gap:8px; flex-wrap:wrap; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:16px; }
+.stat { background:#fff; border-radius:12px; padding:16px; border-left:4px solid var(--gold); cursor:default; }
+.stat.green { border-left-color:var(--green); } .stat.red { border-left-color:var(--red); }
+.stat.orange { border-left-color:var(--orange); } .stat.blue { border-left-color:var(--blue); }
+.stat.gray { border-left-color:var(--gray); }
+.stat .v { font-size:26px; font-weight:800; } .stat .l { font-size:12px; color:var(--gray); margin-top:2px; }
+.stat.click { cursor:pointer; } .stat.click:hover { box-shadow:0 2px 10px rgba(0,0,0,.07); }
+
+.filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
+input[type=text], input[type=tel], input[type=date], input[type=number], input[type=password], select, textarea {
+  padding:9px 11px; border:1.5px solid var(--border); border-radius:8px; font-size:13px; font-family:inherit;
+  background:#fff; color:var(--navy); }
+textarea { width:100%; resize:vertical; }
+.btn { border:none; border-radius:9px; padding:9px 15px; font-size:13px; font-weight:800; cursor:pointer;
+  background:var(--gold); color:var(--navy); white-space:nowrap; }
+.btn.ghost { background:var(--light); color:var(--navy); }
+.btn.navy { background:var(--navy); color:#fff; }
+.btn.red { background:var(--redbg); color:var(--red); }
+.btn.sm { padding:6px 10px; font-size:12px; }
+.btn:disabled { opacity:.55; cursor:default; }
+
+table.t { width:100%; border-collapse:collapse; font-size:13px; }
+table.t th { text-align:left; font-size:11px; color:var(--gray); text-transform:uppercase; letter-spacing:.03em;
+  padding:8px; border-bottom:2px solid var(--border); white-space:nowrap; position:sticky; top:44px; background:#fff; }
+table.t td { padding:8px; border-bottom:1px solid var(--border); vertical-align:middle; }
+table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC; }
+.tbl-wrap { overflow-x:auto; }
+.pill { display:inline-block; font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; white-space:nowrap; }
+.pill.ok { background:var(--greenbg); color:var(--green); }
+.pill.warn { background:var(--yellowbg); color:var(--yellow); }
+.pill.bad { background:var(--redbg); color:var(--red); }
+.pill.none { background:var(--light); color:var(--gray); }
+.pill.new { background:var(--bluebg); color:var(--blue); }
+.ava { width:34px; height:34px; border-radius:50%; object-fit:cover; background:var(--light); display:inline-flex;
+  align-items:center; justify-content:center; font-size:15px; vertical-align:middle; }
+.muted { color:var(--gray); font-size:12px; }
+.empty { padding:30px; text-align:center; color:var(--gray); font-size:13px; }
+
+/* Модальное окно */
+#modalOverlay { position:fixed; inset:0; background:rgba(11,26,53,.55); display:none; align-items:flex-start;
+  justify-content:center; z-index:100; overflow-y:auto; padding:30px 12px; }
+#modalOverlay.on { display:flex; }
+.modal { background:#fff; border-radius:16px; width:100%; max-width:760px; padding:22px; position:relative; }
+.modal.wide { max-width:1000px; }
+.modal h2 { margin:0 0 14px; font-size:17px; }
+.modal .x { position:absolute; right:14px; top:12px; background:none; border:none; font-size:22px; cursor:pointer; color:var(--gray); }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; }
+.grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px 14px; }
+@media (max-width:640px) { .grid2, .grid3 { grid-template-columns:1fr; } }
+.fld label { display:block; font-size:11px; font-weight:700; color:var(--gray); margin-bottom:3px; }
+.fld input, .fld select, .fld textarea { width:100%; }
+.modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+.sect { font-size:12px; font-weight:800; text-transform:uppercase; color:var(--gray); letter-spacing:.04em; margin:18px 0 8px; }
+
+.pick-list { max-height:300px; overflow-y:auto; border:1.5px solid var(--border); border-radius:10px; }
+.pick-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--border); font-size:13px; cursor:pointer; }
+.pick-row:last-child { border-bottom:none; }
+.pick-row input { width:16px; height:16px; accent-color:var(--navy2); }
+.tr-emp { border:1.5px solid var(--border); border-radius:10px; padding:10px; margin-bottom:8px; }
+.tr-emp .top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.tr-emp .nm { font-weight:800; font-size:13px; flex:1; min-width:180px; }
+.chk-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 14px; margin-top:8px; font-size:12px; }
+@media (max-width:640px) { .chk-grid { grid-template-columns:1fr; } }
+.chk-grid label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+
+.q-edit { border:1.5px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+.q-edit .hd { display:flex; gap:8px; align-items:flex-start; }
+.q-edit .hd textarea { flex:1; min-height:44px; }
+.q-opt { display:flex; gap:8px; align-items:center; margin-top:6px; }
+.q-opt input[type=text] { flex:1; }
+.q-opt input[type=radio] { width:18px; height:18px; accent-color:var(--green); }
+
+.cert-pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:8px; }
+.cert-item { display:flex; gap:8px; align-items:center; padding:9px 11px; border:1.5px solid var(--border);
+  border-radius:10px; cursor:pointer; user-select:none; background:#fff; }
+.cert-item.sel { border-color:var(--navy2); background:var(--bluebg); }
+.sheet-prev { background:#e5e7eb; padding:16px; border-radius:8px; display:flex; justify-content:center; overflow-x:auto; }
+.sheet { width:210mm; min-height:100mm; background:#fff; padding:5mm; display:grid; grid-template-columns:85.6mm 85.6mm;
+  gap:3mm; justify-content:center; box-shadow:0 4px 20px rgba(0,0,0,.2); }
+
+.qr-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+.qr-card { border:1.5px solid var(--border); border-radius:14px; padding:18px; text-align:center; }
+.qr-card .qr { display:inline-block; padding:10px; background:#fff; }
+.qr-card .u { font-size:11px; color:var(--gray); word-break:break-all; margin:8px 0; }
+
+.lib-item { display:flex; gap:12px; align-items:flex-start; padding:12px 0; border-bottom:1px solid var(--border); }
+.lib-item:last-child { border-bottom:none; }
+.lib-item .ic { font-size:24px; }
+.lib-item .tt { font-weight:800; font-size:14px; }
+.lib-item a { color:var(--navy2); }
+
+.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff;
+  padding:11px 18px; border-radius:10px; font-size:13px; z-index:200; display:none; max-width:90%; }
+.toast.err { background:var(--red); }
+.loading { position:fixed; top:0; left:0; right:0; height:3px; background:var(--gold); z-index:300; display:none;
+  animation:ld 1.2s infinite; }
+@keyframes ld { 0% { transform:translateX(-100%); } 100% { transform:translateX(100%); } }
+
+@media print {
+  body > *:not(#printArea) { display:none !important; }
+  #printArea { display:grid !important; grid-template-columns:85.6mm 85.6mm; gap:3mm; padding:5mm; background:#fff;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #printArea.poster { display:block !important; padding:0; }
+  @page { size:A4 portrait; margin:0; }
+}
+</style>
+</head>
+<body>
+<div class="loading" id="loading"></div>
+
+<div id="loginScreen">
+  <div class="login-box">
+    <div class="logo">🚙</div>
+    <h1>Безопасное вождение пикапов</h1>
+    <p>Панель инструктора по БД</p>
+    <input type="password" id="pinInput" inputmode="numeric" placeholder="PIN-код" autocomplete="current-password">
+    <button class="btn" style="width:100%;padding:12px;font-size:15px" id="loginBtn" onclick="doLogin()">Войти</button>
+    <div class="login-err" id="loginErr"></div>
+  </div>
+</div>
+
+<div id="app">
+  <div class="header">
+    <div>
+      <h1>🚙 Безопасное вождение пикапов</h1>
+      <p id="hdrRole"></p>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="hbtn" onclick="reloadAll()">⟳ Обновить</button>
+      <button class="hbtn" onclick="logout()">Выйти</button>
+    </div>
+  </div>
+  <div class="navbar" id="navbar">
+    <button data-s="sDash" class="active">📊 Сводка</button>
+    <button data-s="sEmp">👥 Сотрудники <span class="cnt" id="newCnt" style="display:none"></span></button>
+    <button data-s="sTrain">🎓 Обучение</button>
+    <button data-s="sTests">📝 Тесты</button>
+    <button data-s="sCerts">🪪 Удостоверения</button>
+    <button data-s="sQr">🔳 QR-коды</button>
+    <button data-s="sLib">📚 Библиотека</button>
+    <button data-s="sSet">⚙ Настройки</button>
+  </div>
+
+  <div class="wrap">
+    <!-- ═══ СВОДКА ═══ -->
+    <div class="screen active" id="sDash">
+      <div class="stats" id="dashStats"></div>
+      <div class="panel">
+        <div class="panel-title">⏰ Истекает в ближайшие 30 дней и просрочено</div>
+        <div id="dashExpiring"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">🆕 Новые анкеты (ждут проверки)</div>
+        <div id="dashNew"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">📝 Последние результаты тестов</div>
+        <div id="dashResults"></div>
+      </div>
+    </div>
+
+    <!-- ═══ СОТРУДНИКИ ═══ -->
+    <div class="screen" id="sEmp">
+      <div class="panel">
+        <div class="panel-title">
+          <span>База сотрудников модуля <span class="muted" id="empCount"></span></span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost" onclick="exportEmployees()">⬇ Excel</button>
+            <button class="btn" onclick="openEmployee()">+ Добавить</button>
+          </span>
+        </div>
+        <div class="filters">
+          <input type="text" id="empSearch" placeholder="🔍 ФИО, ИИН, должность…" style="flex:1;min-width:200px">
+          <select id="empStatusF">
+            <option value="">Все статусы</option><option>Новый</option><option>Активен</option><option>Архив</option>
+          </select>
+          <select id="empTrainF">
+            <option value="">Любое обучение</option><option value="ok">Действует</option><option value="warn">Истекает ≤30 дн.</option>
+            <option value="bad">Просрочено</option><option value="none">Не обучен</option>
+          </select>
+          <select id="empOrgF"><option value="">Все организации</option></select>
+        </div>
+        <div class="tbl-wrap"><table class="t" id="empTable"></table></div>
+      </div>
+    </div>
+
+    <!-- ═══ ОБУЧЕНИЕ ═══ -->
+    <div class="screen" id="sTrain">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Журнал обучения</span>
+          <button class="btn" onclick="openTraining()">+ Провести обучение</button>
+        </div>
+        <div class="filters">
+          <input type="text" id="trSearch" placeholder="🔍 ФИО, № удостоверения…" style="flex:1;min-width:200px">
+          <input type="date" id="trFrom" title="С даты"> <input type="date" id="trTo" title="По дату">
+          <select id="trKindF"><option value="">Все виды</option></select>
+        </div>
+        <div class="tbl-wrap"><table class="t" id="trTable"></table></div>
+      </div>
+    </div>
+
+    <!-- ═══ ТЕСТЫ ═══ -->
+    <div class="screen" id="sTests">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Тесты</span>
+          <button class="btn" onclick="openTest()">+ Новый тест</button>
+        </div>
+        <div id="testsList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">
+          <span>Результаты</span>
+          <span style="display:flex;gap:8px">
+            <select id="resTestF"><option value="">Все тесты</option></select>
+            <select id="resPassF"><option value="">Все</option><option value="true">Сдали</option><option value="false">Не сдали</option></select>
+            <button class="btn ghost" onclick="exportResults()">⬇ Excel</button>
+          </span>
+        </div>
+        <div class="tbl-wrap"><table class="t" id="resTable"></table></div>
+      </div>
+    </div>
+
+    <!-- ═══ УДОСТОВЕРЕНИЯ ═══ -->
+    <div class="screen" id="sCerts">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Печать удостоверений (по 10 на лист А4)</span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ghost" onclick="certSelectAllShown()">Выбрать найденные</button>
+            <button class="btn ghost" onclick="certClear()">Сбросить</button>
+            <button class="btn" onclick="printCerts()">🖨 Печать / PDF</button>
+          </span>
+        </div>
+        <div class="filters">
+          <input type="text" id="certSearch" placeholder="🔍 ФИО или № удостоверения" style="flex:1;min-width:200px">
+          <input type="date" id="certDate" title="Дата обучения">
+          <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="certOnlyLast" checked> только последнее по человеку</label>
+        </div>
+        <div class="cert-pick" id="certPick"></div>
+        <div class="muted" style="margin-top:10px" id="certCount"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Предпросмотр первого листа</div>
+        <div class="sheet-prev"><div class="sheet" id="certSheet"></div></div>
+      </div>
+    </div>
+
+    <!-- ═══ QR ═══ -->
+    <div class="screen" id="sQr">
+      <div class="panel">
+        <div class="panel-title">QR-коды для работников</div>
+        <div class="qr-grid">
+          <div class="qr-card">
+            <div style="font-weight:800;font-size:15px">📝 Анкета</div>
+            <div class="muted">Работник заполняет данные с телефона — попадает в вашу базу со статусом «Новый»</div>
+            <div class="qr" id="qrAnketa" style="margin-top:12px"></div>
+            <div class="u" id="urlAnketa"></div>
+            <div style="display:flex;gap:8px;justify-content:center">
+              <button class="btn ghost sm" onclick="copyText('anketa')">Скопировать ссылку</button>
+              <button class="btn sm" onclick="printPoster('anketa')">🖨 Плакат А4</button>
+            </div>
+          </div>
+          <div class="qr-card">
+            <div style="font-weight:800;font-size:15px">✅ Тест</div>
+            <div class="muted">Вход по ИИН. Пускает только тех, кто есть в базе модуля</div>
+            <div class="qr" id="qrTest" style="margin-top:12px"></div>
+            <div class="u" id="urlTest"></div>
+            <div style="display:flex;gap:8px;justify-content:center">
+              <button class="btn ghost sm" onclick="copyText('test')">Скопировать ссылку</button>
+              <button class="btn sm" onclick="printPoster('test')">🖨 Плакат А4</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ БИБЛИОТЕКА ═══ -->
+    <div class="screen" id="sLib">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Нормативные акты и материалы</span>
+          <button class="btn" onclick="openLib()">+ Добавить документ</button>
+        </div>
+        <div class="filters">
+          <input type="text" id="libSearch" placeholder="🔍 Поиск" style="flex:1;min-width:200px">
+          <select id="libTypeF"><option value="">Все типы</option></select>
+        </div>
+        <div id="libList"></div>
+      </div>
+    </div>
+
+    <!-- ═══ НАСТРОЙКИ ═══ -->
+    <div class="screen" id="sSet">
+      <div class="panel">
+        <div class="panel-title">Параметры удостоверений</div>
+        <div class="grid2" id="setForm"></div>
+        <div class="modal-actions" id="setActions"></div>
+      </div>
+      <div class="panel" id="pinPanel" style="display:none">
+        <div class="panel-title">PIN-коды</div>
+        <div class="grid2">
+          <div class="fld"><label>Новый PIN инструктора</label><input type="password" id="setPinI" inputmode="numeric" placeholder="4–8 цифр"></div>
+          <div class="fld"><label>Новый PIN мастера</label><input type="password" id="setPinM" inputmode="numeric" placeholder="4–8 цифр"></div>
+        </div>
+        <div class="modal-actions"><button class="btn navy" onclick="savePins()">Сменить PIN</button></div>
+        <div class="muted" id="sheetLink" style="margin-top:8px"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><span>Журнал действий</span><button class="btn ghost sm" onclick="loadLog()">Показать</button></div>
+        <div id="logBox" class="muted">Последние 300 действий: кто, когда и что менял.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="modalOverlay"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="bd-config.js"></script>
+<script>
+// ══════════════════════════════════════════════════════
+// СОСТОЯНИЕ
+// ══════════════════════════════════════════════════════
+const esc = BD.esc, fmt = BD.fmtDate;
+let PIN = "", ROLE = "";
+let DATA = { employees:[], training:[], tests:[], results:[], library:[], settings:{} };
+const certSel = new Set();
+
+const TRAINING_KINDS = ["Полный курс (теория + практика)", "Теоретическое обучение", "Практическое вождение", "Повторное (ежегодное) обучение", "Внеплановое обучение"];
+const PRACTICE_ITEMS = [
+  "Предрейсовый осмотр выполнен полностью",
+  "Посадка, регулировка зеркал, ремень безопасности",
+  "Плавное трогание, управление без рывков",
+  "Соблюдение скоростного режима",
+  "Дистанция и боковой интервал",
+  "Зеркала и указатели поворота",
+  "Взаимодействие с крупной техникой (связь, приоритет)",
+  "Движение задним ходом и маневрирование",
+  "Остановка и трогание на уклоне",
+  "Постановка на стоянку"
+];
+const LIB_TYPES = ["Закон", "Кодекс", "Постановление Правительства", "Приказ", "Инструкция предприятия", "Методичка", "Видео", "Другое"];
+
+// ══════════════════════════════════════════════════════
+// ВХОД / ЗАГРУЗКА
+// ══════════════════════════════════════════════════════
+function loading(on) { document.getElementById("loading").style.display = on ? "block" : "none"; }
+function toast(t, isErr) {
+  const el = document.getElementById("toast");
+  el.textContent = t; el.className = "toast" + (isErr ? " err" : "");
+  el.style.display = "block";
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.style.display = "none", isErr ? 6000 : 3000);
+}
+
+async function call(action, payload, opts) {
+  loading(true);
+  try {
+    const r = await BD.api(action, Object.assign({ pin: PIN }, payload || {}), opts);
+    if (r && r.auth === false) { logout(); throw new Error("Сессия завершена — войдите снова"); }
+    if (!r.ok) throw new Error(r.error || "Ошибка сервера");
+    return r;
+  } finally { loading(false); }
+}
+
+async function doLogin() {
+  const pin = document.getElementById("pinInput").value.trim();
+  const errEl = document.getElementById("loginErr");
+  errEl.textContent = "";
+  if (!pin) return;
+  const btn = document.getElementById("loginBtn");
+  btn.disabled = true; btn.textContent = "Проверка…";
+  try {
+    const r = await BD.api("login", { pin });
+    if (!r.ok) { errEl.textContent = r.error || "Неверный PIN"; return; }
+    PIN = pin; ROLE = r.role;
+    sessionStorage.setItem("bd_pin", pin);
+    enterApp();
+  } catch (e) {
+    errEl.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Войти";
+  }
+}
+
+function enterApp() {
+  document.getElementById("loginScreen").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  document.getElementById("hdrRole").textContent = ROLE === "master" ? "Вход: мастер (полный доступ)" : "Вход: инструктор по безопасному вождению";
+  reloadAll();
+}
+
+function logout() {
+  PIN = ""; ROLE = "";
+  sessionStorage.removeItem("bd_pin");
+  document.getElementById("app").style.display = "none";
+  document.getElementById("loginScreen").style.display = "flex";
+  document.getElementById("pinInput").value = "";
+}
+
+async function reloadAll() {
+  try {
+    const r = await call("getAll");
+    DATA = r;
+    renderAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderAll() {
+  fillFilters();
+  renderDash(); renderEmployees(); renderTraining(); renderTests(); renderResults();
+  renderCertPick(); renderQr(); renderLib(); renderSettings();
+  const n = DATA.employees.filter(e => e.status === "Новый").length;
+  const c = document.getElementById("newCnt");
+  c.textContent = n; c.style.display = n ? "inline" : "none";
+}
+
+document.getElementById("navbar").addEventListener("click", e => {
+  const b = e.target.closest("button[data-s]");
+  if (!b) return;
+  showScreen(b.dataset.s);
+});
+function showScreen(id) {
+  document.querySelectorAll("#navbar button").forEach(x => x.classList.toggle("active", x.dataset.s === id));
+  document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === id));
+  window.scrollTo(0, 0);
+}
+document.getElementById("pinInput").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+
+// ══════════════════════════════════════════════════════
+// РАСЧЁТЫ
+// ══════════════════════════════════════════════════════
+function empById(id) { return DATA.employees.find(e => String(e.id) === String(id)); }
+
+// Последнее обучение с выданным удостоверением
+function lastCert(empId) {
+  return DATA.training
+    .filter(t => String(t.empId) === String(empId) && t.certNo)
+    .sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))[0] || null;
+}
+
+function trainStatus(empId) {
+  const c = lastCert(empId);
+  if (!c) return { key:"none", label:"Не обучен", days:null, cert:null };
+  const d = BD.daysUntil(c.validUntil);
+  if (d == null) return { key:"ok", label:"Обучен", days:null, cert:c };
+  if (d < 0) return { key:"bad", label:"Просрочено", days:d, cert:c };
+  if (d <= 30) return { key:"warn", label:"Истекает", days:d, cert:c };
+  return { key:"ok", label:"Действует", days:d, cert:c };
+}
+
+function statusPill(st) {
+  const extra = st.days != null && st.key !== "ok" ? (st.days < 0 ? ` ${-st.days} дн.` : ` через ${st.days} дн.`) : "";
+  return `<span class="pill ${st.key}">${st.label}${extra}</span>`;
+}
+function empStatusPill(s) {
+  const cls = s === "Новый" ? "new" : s === "Архив" ? "none" : "ok";
+  return `<span class="pill ${cls}">${esc(s || "Активен")}</span>`;
+}
+
+function bestPassed(empId) {
+  const rs = DATA.results.filter(r => String(r.empId) === String(empId) && r.passed === "true");
+  if (!rs.length) return null;
+  return rs.sort((a, b) => Number(b.percent) - Number(a.percent) || b.date.localeCompare(a.date))[0];
+}
+
+function avatar(url) {
+  return url ? `<img class="ava" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="ava">👤</span>`;
+}
+
+// ══════════════════════════════════════════════════════
+// СВОДКА
+// ══════════════════════════════════════════════════════
+function renderDash() {
+  const act = DATA.employees.filter(e => e.status !== "Архив");
+  const sts = act.map(e => ({ e, s: trainStatus(e.id) }));
+  const cnt = k => sts.filter(x => x.s.key === k).length;
+  const newN = act.filter(e => e.status === "Новый").length;
+  const month = BD.todayIso().slice(0, 7);
+  const trMonth = DATA.training.filter(t => String(t.date).startsWith(month)).length;
+  document.getElementById("dashStats").innerHTML = [
+    ["blue", act.length, "Сотрудников в базе", "all"],
+    ["green", cnt("ok"), "Удостоверение действует", "ok"],
+    ["orange", cnt("warn"), "Истекает ≤ 30 дней", "warn"],
+    ["red", cnt("bad"), "Просрочено", "bad"],
+    ["gray", cnt("none"), "Не обучены", "none"],
+    ["", newN, "Новые анкеты", "new"],
+    ["green", trMonth, "Обучено в этом месяце", ""]
+  ].map(([c, v, l, f]) => `<div class="stat ${c} ${f ? "click" : ""}" data-f="${f}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+  document.querySelectorAll("#dashStats .stat.click").forEach(el => el.addEventListener("click", () => {
+    const f = el.dataset.f;
+    document.getElementById("empTrainF").value = ["ok","warn","bad","none"].includes(f) ? f : "";
+    document.getElementById("empStatusF").value = f === "new" ? "Новый" : "";
+    showScreen("sEmp"); renderEmployees();
+  }));
+
+  const exp = sts.filter(x => x.s.key === "warn" || x.s.key === "bad").sort((a, b) => a.s.days - b.s.days);
+  document.getElementById("dashExpiring").innerHTML = exp.length ? `<div class="tbl-wrap"><table class="t">
+    <tr><th>ФИО</th><th>Организация</th><th>Удостоверение</th><th>Действует до</th><th>Статус</th></tr>
+    ${exp.map(x => `<tr class="row" data-emp="${esc(x.e.id)}"><td><b>${esc(x.e.fio)}</b></td><td>${esc(x.e.org)}</td>
+      <td>${esc(x.s.cert.certNo)}</td><td>${fmt(x.s.cert.validUntil)}</td><td>${statusPill(x.s)}</td></tr>`).join("")}
+    </table></div>` : `<div class="empty">Нет истекающих удостоверений 👍</div>`;
+
+  const nw = act.filter(e => e.status === "Новый").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  document.getElementById("dashNew").innerHTML = nw.length ? `<div class="tbl-wrap"><table class="t">
+    <tr><th></th><th>ФИО</th><th>Организация / должность</th><th>Пришла</th></tr>
+    ${nw.slice(0, 20).map(e => `<tr class="row" data-emp="${esc(e.id)}"><td>${avatar(e.photoUrl)}</td><td><b>${esc(e.fio)}</b></td>
+      <td>${esc(e.org)}<div class="muted">${esc(e.position)}</div></td><td class="muted">${esc(e.createdAt)}</td></tr>`).join("")}
+    </table></div>` : `<div class="empty">Новых анкет нет</div>`;
+
+  const rs = DATA.results.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10);
+  document.getElementById("dashResults").innerHTML = rs.length ? resultsTableHTML(rs) : `<div class="empty">Тесты ещё никто не сдавал</div>`;
+  bindRows(document.getElementById("sDash"));
+}
+
+function bindRows(root) {
+  root.querySelectorAll("tr[data-emp]").forEach(tr => tr.addEventListener("click", () => openEmployee(tr.dataset.emp)));
+  root.querySelectorAll("tr[data-res]").forEach(tr => tr.addEventListener("click", () => openResult(tr.dataset.res)));
+}
+
+// ══════════════════════════════════════════════════════
+// СОТРУДНИКИ
+// ══════════════════════════════════════════════════════
+function fillFilters() {
+  const orgs = [...new Set(DATA.employees.map(e => e.org).filter(Boolean))].sort();
+  const of = document.getElementById("empOrgF"), ov = of.value;
+  of.innerHTML = `<option value="">Все организации</option>` + orgs.map(o => `<option>${esc(o)}</option>`).join("");
+  of.value = ov;
+  const tk = document.getElementById("trKindF"), tv = tk.value;
+  const kinds = [...new Set(TRAINING_KINDS.concat(DATA.training.map(t => t.kind).filter(Boolean)))];
+  tk.innerHTML = `<option value="">Все виды</option>` + kinds.map(k => `<option>${esc(k)}</option>`).join("");
+  tk.value = tv;
+  const rt = document.getElementById("resTestF"), rv = rt.value;
+  rt.innerHTML = `<option value="">Все тесты</option>` + DATA.tests.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("");
+  rt.value = rv;
+  const lt = document.getElementById("libTypeF"), lv = lt.value;
+  const types = [...new Set(LIB_TYPES.concat(DATA.library.map(l => l.docType).filter(Boolean)))];
+  lt.innerHTML = `<option value="">Все типы</option>` + types.map(t => `<option>${esc(t)}</option>`).join("");
+  lt.value = lv;
+}
+
+function filteredEmployees() {
+  const q = document.getElementById("empSearch").value.trim().toLowerCase();
+  const st = document.getElementById("empStatusF").value;
+  const tf = document.getElementById("empTrainF").value;
+  const org = document.getElementById("empOrgF").value;
+  return DATA.employees.filter(e => {
+    if (st ? e.status !== st : e.status === "Архив") return false;
+    if (org && e.org !== org) return false;
+    if (tf && trainStatus(e.id).key !== tf) return false;
+    if (q && !`${e.fio} ${e.iin} ${e.position} ${e.org} ${e.phone} ${e.licenseNo}`.toLowerCase().includes(q)) return false;
+    return true;
+  }).sort((a, b) => a.fio.localeCompare(b.fio, "ru"));
+}
+
+function renderEmployees() {
+  const list = filteredEmployees();
+  document.getElementById("empCount").textContent = `· показано ${list.length} из ${DATA.employees.length}`;
+  const t = document.getElementById("empTable");
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">Никого не найдено</td></tr>`; return; }
+  t.innerHTML = `<tr><th></th><th>ФИО</th><th>ИИН</th><th>Организация / должность</th><th>ВУ</th><th>Статус</th><th>Обучение</th><th>Тест</th></tr>` +
+    list.map(e => {
+      const st = trainStatus(e.id);
+      const bp = bestPassed(e.id);
+      return `<tr class="row" data-emp="${esc(e.id)}">
+        <td>${avatar(e.photoUrl)}</td>
+        <td><b>${esc(e.fio)}</b><div class="muted">${esc(e.phone)}</div></td>
+        <td class="muted">${esc(e.iin)}</td>
+        <td>${esc(e.org)}<div class="muted">${esc(e.position)}${e.site ? " · " + esc(e.site) : ""}</div></td>
+        <td class="muted">${esc(e.licenseCats)}${e.drivingYears ? `<div>стаж ${esc(e.drivingYears)} л.</div>` : ""}</td>
+        <td>${empStatusPill(e.status)}</td>
+        <td>${statusPill(st)}${st.cert ? `<div class="muted">до ${fmt(st.cert.validUntil)}</div>` : ""}</td>
+        <td>${bp ? `<span class="pill ok">${esc(bp.percent)}%</span>` : `<span class="muted">—</span>`}</td>
+      </tr>`;
+    }).join("");
+  bindRows(t);
+}
+["empSearch","empStatusF","empTrainF","empOrgF"].forEach(id =>
+  document.getElementById(id).addEventListener(id === "empSearch" ? "input" : "change", renderEmployees));
+
+// ── Модальное окно ──
+function openModal(html, wide) {
+  const m = document.getElementById("modal");
+  m.className = "modal" + (wide ? " wide" : "");
+  m.innerHTML = `<button class="x" onclick="closeModal()">×</button>` + html;
+  document.getElementById("modalOverlay").classList.add("on");
+}
+function closeModal() { document.getElementById("modalOverlay").classList.remove("on"); }
+document.getElementById("modalOverlay").addEventListener("mousedown", e => { if (e.target.id === "modalOverlay") closeModal(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+function fld(label, id, value, type, extra) {
+  return `<div class="fld"><label>${label}</label><input type="${type || "text"}" id="${id}" value="${esc(value || "")}" ${extra || ""}></div>`;
+}
+
+function openEmployee(id) {
+  const e = id ? empById(id) : { status: "Активен" };
+  if (!e) return;
+  const tr = id ? DATA.training.filter(t => String(t.empId) === String(id)).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const rs = id ? DATA.results.filter(r => String(r.empId) === String(id)).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const orgOpts = [...new Set((window.ORGS_LIST || []).concat(DATA.employees.map(x => x.org).filter(Boolean)))].sort();
+  openModal(`
+    <h2>${id ? esc(e.fio) : "Новый сотрудник"}</h2>
+    <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+      <div style="text-align:center;width:120px">
+        <div id="empPhotoBox" style="width:110px;height:130px;border-radius:10px;overflow:hidden;background:var(--light);display:flex;align-items:center;justify-content:center;font-size:40px">
+          ${e.photoUrl ? `<img src="${esc(e.photoUrl)}" style="width:100%;height:100%;object-fit:cover" referrerpolicy="no-referrer">` : "👤"}
+        </div>
+        ${id ? `<button class="btn ghost sm" style="margin-top:6px" onclick="document.getElementById('empPhotoFile').click()">📷 Фото</button>
+          <input type="file" id="empPhotoFile" accept="image/*" style="display:none">` : `<div class="muted" style="margin-top:6px">Фото — после сохранения</div>`}
+      </div>
+      <div style="flex:1;min-width:260px">
+        <div class="grid2">
+          ${fld("ФИО *", "eFio", e.fio)}
+          ${fld("ИИН", "eIin", e.iin, "tel", 'maxlength="12" inputmode="numeric"')}
+          ${fld("Дата рождения", "eBirth", e.birthDate, "date")}
+          ${fld("Телефон", "ePhone", e.phone, "tel")}
+          <div class="fld"><label>Организация</label><input type="text" id="eOrg" value="${esc(e.org || "")}" list="orgList">
+            <datalist id="orgList">${orgOpts.map(o => `<option value="${esc(o)}">`).join("")}</datalist></div>
+          ${fld("Должность", "ePos", e.position)}
+          ${fld("Подразделение", "eDept", e.dept)}
+          <div class="fld"><label>Участок</label><select id="eSite">${["", "Алмалы", "Ашыктас", "Другой"].map(s => `<option ${s === (e.site || "") ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        </div>
+        <div class="sect">Водительское удостоверение</div>
+        <div class="grid3">
+          ${fld("Номер ВУ", "eLic", e.licenseNo)}
+          ${fld("Дата выдачи", "eLicDate", e.licenseDate, "date")}
+          ${fld("Категории", "eCats", e.licenseCats, "text", 'placeholder="B, C"')}
+          ${fld("Стаж, лет", "eYears", e.drivingYears, "number", 'min="0"')}
+          <div class="fld"><label>Пикап</label><input type="text" id="ePickup" value="${esc(e.pickupModel || "")}" list="pkList">
+            <datalist id="pkList">${BD.PICKUP_MODELS.map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>
+          <div class="fld"><label>Статус в базе</label><select id="eStatus">${["Новый", "Активен", "Архив"].map(s => `<option ${s === (e.status || "Активен") ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        </div>
+        <div class="fld" style="margin-top:10px"><label>Примечание</label><textarea id="eNote" rows="2">${esc(e.note || "")}</textarea></div>
+        ${id ? `<div class="muted" style="margin-top:6px">Источник: ${esc(e.source || "—")} · создан ${esc(e.createdAt || "—")} · изменён ${esc(e.updatedAt || "—")}</div>` : ""}
+      </div>
+    </div>
+    ${id ? `
+    <div class="sect">Обучение</div>
+    ${tr.length ? `<div class="tbl-wrap"><table class="t"><tr><th>Дата</th><th>Вид</th><th>Теория</th><th>Практика</th><th>Удостоверение</th><th>До</th></tr>
+      ${tr.map(t => `<tr><td>${fmt(t.date)}</td><td>${esc(t.kind)}</td><td>${esc(t.theoryResult || "—")}</td><td>${esc(t.practiceResult || "—")}</td>
+      <td>${esc(t.certNo || "не выдано")}</td><td>${fmt(t.validUntil)}</td></tr>`).join("")}</table></div>` : `<div class="muted">Обучения ещё не было</div>`}
+    <div class="sect">Тесты</div>
+    ${rs.length ? resultsTableHTML(rs, true) : `<div class="muted">Тесты не сдавал</div>`}` : ""}
+    <div class="modal-actions">
+      ${id && ROLE === "master" ? `<button class="btn red" style="margin-right:auto" onclick="deleteEmployee('${esc(id)}')">Удалить навсегда</button>` : ""}
+      ${id ? `<button class="btn ghost" onclick="closeModal();openTraining(['${esc(id)}'])">🎓 Провести обучение</button>` : ""}
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" id="eSaveBtn" onclick="saveEmployee('${esc(id || "")}')">Сохранить</button>
+    </div>`, true);
+  const f = document.getElementById("empPhotoFile");
+  if (f) f.addEventListener("change", ev => uploadEmpPhoto(id, ev.target.files[0]));
+  bindRows(document.getElementById("modal"));
+}
+
+async function saveEmployee(id) {
+  const v = x => document.getElementById(x).value.trim();
+  const emp = {
+    id: id || "", fio: v("eFio").replace(/\s+/g, " "), iin: v("eIin"), birthDate: v("eBirth"), phone: v("ePhone"),
+    org: v("eOrg"), position: v("ePos"), dept: v("eDept"), site: v("eSite"), licenseNo: v("eLic"),
+    licenseDate: v("eLicDate"), licenseCats: v("eCats"), drivingYears: v("eYears"), pickupModel: v("ePickup"),
+    status: v("eStatus"), note: v("eNote")
+  };
+  if (!emp.fio) return toast("Укажите ФИО", true);
+  if (emp.iin && !/^\d{12}$/.test(emp.iin)) return toast("ИИН — 12 цифр", true);
+  const btn = document.getElementById("eSaveBtn"); btn.disabled = true;
+  try {
+    const r = await call("saveEmployee", { employee: emp });
+    toast("Сохранено");
+    await reloadAll();
+    if (!id) openEmployee(r.id); else closeModal();
+  } catch (e) { toast(e.message, true); btn.disabled = false; }
+}
+
+async function deleteEmployee(id) {
+  const e = empById(id);
+  if (!confirm(`Удалить ${e ? e.fio : ""} из базы навсегда?\nЗаписи об обучении и тестах останутся. Обычно достаточно статуса «Архив».`)) return;
+  try { await call("deleteEmployee", { id }); toast("Удалено"); closeModal(); reloadAll(); }
+  catch (err) { toast(err.message, true); }
+}
+
+async function uploadEmpPhoto(id, file) {
+  if (!file) return;
+  try {
+    const p = await BD.compressPhoto(file, 800);
+    document.getElementById("empPhotoBox").innerHTML = `<img src="${p.dataUrl}" style="width:100%;height:100%;object-fit:cover">`;
+    await call("uploadPhoto", { empId: id, base64: p.base64, mime: "image/jpeg" }, { timeout: 90000 });
+    toast("Фото сохранено");
+    const r = await call("getAll"); DATA = r; renderAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+function exportEmployees() {
+  if (!window.XLSX) return toast("Библиотека Excel не загрузилась", true);
+  const rows = filteredEmployees().map(e => {
+    const st = trainStatus(e.id);
+    return { "ФИО": e.fio, "ИИН": e.iin, "Дата рождения": fmt(e.birthDate), "Телефон": e.phone, "Организация": e.org,
+      "Должность": e.position, "Подразделение": e.dept, "Участок": e.site, "№ ВУ": e.licenseNo, "Категории": e.licenseCats,
+      "Стаж": e.drivingYears, "Пикап": e.pickupModel, "Статус": e.status, "Обучение": st.label,
+      "№ удостоверения": st.cert ? st.cert.certNo : "", "Действует до": st.cert ? fmt(st.cert.validUntil) : "" };
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Сотрудники");
+  XLSX.writeFile(wb, `БД_сотрудники_${BD.todayIso()}.xlsx`);
+}
+
+// ══════════════════════════════════════════════════════
+// ОБУЧЕНИЕ
+// ══════════════════════════════════════════════════════
+function renderTraining() {
+  const q = document.getElementById("trSearch").value.trim().toLowerCase();
+  const from = document.getElementById("trFrom").value, to = document.getElementById("trTo").value;
+  const kind = document.getElementById("trKindF").value;
+  const list = DATA.training.filter(t => {
+    if (from && t.date < from) return false;
+    if (to && t.date > to) return false;
+    if (kind && t.kind !== kind) return false;
+    if (q && !`${t.fio} ${t.certNo} ${t.instructor}`.toLowerCase().includes(q)) return false;
+    return true;
+  }).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+  const t = document.getElementById("trTable");
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">Записей нет. Нажмите «Провести обучение».</td></tr>`; return; }
+  t.innerHTML = `<tr><th>Дата</th><th>ФИО</th><th>Вид</th><th>Часы</th><th>Теория</th><th>Практика</th><th>Удостоверение</th><th>Действует до</th><th>Инструктор</th><th></th></tr>` +
+    list.map(r => `<tr>
+      <td style="white-space:nowrap">${fmt(r.date)}</td>
+      <td><b>${esc(r.fio)}</b></td><td>${esc(r.kind)}</td><td>${esc(r.hours)}</td>
+      <td>${resPill(r.theoryResult)}</td><td>${resPill(r.practiceResult)}${checklistBadge(r.practiceChecklist)}</td>
+      <td>${r.certNo ? esc(r.certNo) : `<span class="muted">не выдано</span>`}</td>
+      <td>${fmt(r.validUntil)}</td><td class="muted">${esc(r.instructor)}</td>
+      <td style="white-space:nowrap"><button class="btn ghost sm" data-edit-tr="${esc(r.id)}">✎</button></td>
+    </tr>`).join("");
+  t.querySelectorAll("[data-edit-tr]").forEach(b => b.addEventListener("click", () => editTraining(b.dataset.editTr)));
+}
+["trSearch","trFrom","trTo","trKindF"].forEach(id =>
+  document.getElementById(id).addEventListener(id === "trSearch" ? "input" : "change", renderTraining));
+
+function resPill(v) {
+  if (!v) return `<span class="muted">—</span>`;
+  if (/не сдал/i.test(v)) return `<span class="pill bad">${esc(v)}</span>`;
+  if (/сдал/i.test(v)) return `<span class="pill ok">${esc(v)}</span>`;
+  return esc(v);
+}
+function checklistBadge(json) {
+  let arr = []; try { arr = JSON.parse(json || "[]"); } catch (e) {}
+  if (!arr.length) return "";
+  const ok = arr.filter(x => x.ok).length;
+  return `<div class="muted">чек-лист ${ok}/${arr.length}</div>`;
+}
+
+let TR_PICKED = [];
+function openTraining(preselect) {
+  TR_PICKED = (preselect || []).map(String);
+  const s = DATA.settings || {};
+  openModal(`
+    <h2>🎓 Провести обучение</h2>
+    <div class="grid3">
+      <div class="fld"><label>Дата *</label><input type="date" id="trDate" value="${BD.todayIso()}"></div>
+      <div class="fld"><label>Вид обучения</label><select id="trKind">${TRAINING_KINDS.map(k => `<option>${k}</option>`).join("")}</select></div>
+      ${fld("Часов", "trHours", "8", "number", 'min="0" step="0.5"')}
+      ${fld("Инструктор", "trInstr", s.instructorName || "")}
+      <div class="fld"><label>Удостоверение</label><select id="trIssue"><option value="1">Выдать тем, кто сдал</option><option value="0">Не выдавать (только запись)</option></select></div>
+      <div class="fld"><label>Срок действия</label><input type="text" value="${esc(s.validMonths || 12)} мес." disabled></div>
+    </div>
+    <div class="sect">Участники</div>
+    <input type="text" id="trPickSearch" placeholder="🔍 Найти и отметить сотрудников" style="width:100%;margin-bottom:6px">
+    <div class="pick-list" id="trPickList"></div>
+    <div class="sect">Результаты по каждому <span class="muted" style="text-transform:none" id="trPickedCnt"></span></div>
+    <div id="trPickedBox"></div>
+    <div class="fld" style="margin-top:10px"><label>Примечание (общее)</label><input type="text" id="trNote"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" id="trSaveBtn" onclick="saveTraining()">Сохранить</button>
+    </div>`, true);
+  document.getElementById("trPickSearch").addEventListener("input", renderTrPick);
+  renderTrPick(); renderTrPicked();
+}
+
+function renderTrPick() {
+  const q = document.getElementById("trPickSearch").value.trim().toLowerCase();
+  const list = DATA.employees.filter(e => e.status !== "Архив" &&
+    (!q || `${e.fio} ${e.iin} ${e.org}`.toLowerCase().includes(q)))
+    .sort((a, b) => a.fio.localeCompare(b.fio, "ru")).slice(0, 80);
+  const box = document.getElementById("trPickList");
+  box.innerHTML = list.length ? list.map(e => {
+    const st = trainStatus(e.id);
+    return `<label class="pick-row"><input type="checkbox" value="${esc(e.id)}" ${TR_PICKED.includes(String(e.id)) ? "checked" : ""}>
+      <span style="flex:1"><b>${esc(e.fio)}</b> <span class="muted">${esc(e.org)} · ${esc(e.position)}</span></span>${statusPill(st)}</label>`;
+  }).join("") : `<div class="empty">Не найдено</div>`;
+  box.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
+    collectTrInputs();
+    if (i.checked) { if (!TR_PICKED.includes(i.value)) TR_PICKED.push(i.value); }
+    else TR_PICKED = TR_PICKED.filter(x => x !== i.value);
+    renderTrPicked();
+  }));
+}
+
+const TR_INPUTS = {};   // empId → {theory, practice, checklist[], note}
+function collectTrInputs() {
+  TR_PICKED.forEach(id => {
+    const row = document.querySelector(`.tr-emp[data-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    TR_INPUTS[id] = {
+      theory: row.querySelector(".tr-th").value,
+      practice: row.querySelector(".tr-pr").value,
+      checklist: Array.from(row.querySelectorAll(".chk-grid input")).map(c => ({ item: c.dataset.item, ok: c.checked })),
+      open: row.querySelector("details").open
+    };
+  });
+}
+
+function renderTrPicked() {
+  document.getElementById("trPickedCnt").textContent = TR_PICKED.length ? `· выбрано ${TR_PICKED.length}` : "";
+  const box = document.getElementById("trPickedBox");
+  if (!TR_PICKED.length) { box.innerHTML = `<div class="muted">Отметьте сотрудников в списке выше</div>`; return; }
+  box.innerHTML = TR_PICKED.map(id => {
+    const e = empById(id); if (!e) return "";
+    const bp = bestPassed(id);
+    const inp = TR_INPUTS[id] || {};
+    const theoryDefault = inp.theory != null ? inp.theory : (bp ? `Сдал (${bp.percent}%)` : "");
+    const theoryOpts = ["", "Сдал", "Не сдал"];
+    if (bp) theoryOpts.splice(1, 0, `Сдал (${bp.percent}%)`);
+    const chk = inp.checklist || PRACTICE_ITEMS.map(it => ({ item: it, ok: true }));
+    return `<div class="tr-emp" data-id="${esc(id)}">
+      <div class="top">
+        <div class="nm">${esc(e.fio)}<div class="muted" style="font-weight:400">${bp ? `тест сдан ${esc(bp.percent)}% (${esc(String(bp.date).slice(0,10))})` : "тест в системе не сдавал"}</div></div>
+        <label class="muted">Теория <select class="tr-th">${theoryOpts.map(o => `<option ${o === theoryDefault ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+        <label class="muted">Практика <select class="tr-pr">${["", "Сдал", "Не сдал"].map(o => `<option ${o === (inp.practice != null ? inp.practice : "Сдал") ? "selected" : ""}>${o}</option>`).join("")}</select></label>
+      </div>
+      <details ${inp.open ? "open" : ""}><summary class="muted" style="cursor:pointer;margin-top:6px">Чек-лист практического вождения</summary>
+        <div class="chk-grid">${chk.map(c => `<label><input type="checkbox" data-item="${esc(c.item)}" ${c.ok ? "checked" : ""}>${esc(c.item)}</label>`).join("")}</div>
+      </details>
+    </div>`;
+  }).join("");
+}
+
+async function saveTraining() {
+  collectTrInputs();
+  if (!TR_PICKED.length) return toast("Выберите участников", true);
+  const date = document.getElementById("trDate").value;
+  if (!date) return toast("Укажите дату", true);
+  const kind = document.getElementById("trKind").value;
+  const isTheoryOnly = /теорет/i.test(kind);
+  const perEmp = {};
+  TR_PICKED.forEach(id => {
+    const i = TR_INPUTS[id] || {};
+    perEmp[id] = { theoryResult: i.theory || "", practiceResult: isTheoryOnly ? "" : (i.practice || ""),
+      checklist: isTheoryOnly ? [] : (i.checklist || []) };
+  });
+  const issue = document.getElementById("trIssue").value === "1";
+  const btn = document.getElementById("trSaveBtn"); btn.disabled = true; btn.textContent = "Сохранение…";
+  try {
+    const r = await call("saveTraining", {
+      empIds: TR_PICKED, perEmp,
+      common: { date, kind, hours: document.getElementById("trHours").value, instructor: document.getElementById("trInstr").value.trim(),
+        note: document.getElementById("trNote").value.trim(), issueCert: issue }
+    });
+    const issued = r.created.filter(c => c.certNo);
+    toast(`Записано: ${r.created.length}. Удостоверений выдано: ${issued.length}`);
+    await reloadAll();
+    closeModal();
+    if (issued.length) {
+      certSel.clear(); issued.forEach(c => certSel.add(c.id));
+      document.getElementById("certDate").value = date;
+      renderCertPick();
+      if (confirm(`Выдано удостоверений: ${issued.length}. Перейти к печати?`)) showScreen("sCerts");
+    }
+  } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Сохранить"; }
+}
+
+function editTraining(id) {
+  const t = DATA.training.find(x => x.id === id);
+  if (!t) return;
+  openModal(`
+    <h2>Запись обучения — ${esc(t.fio)}</h2>
+    <div class="grid2">
+      ${fld("Дата", "etDate", t.date, "date")}
+      <div class="fld"><label>Вид</label><input type="text" id="etKind" value="${esc(t.kind)}" list="kindList">
+        <datalist id="kindList">${TRAINING_KINDS.map(k => `<option value="${esc(k)}">`).join("")}</datalist></div>
+      ${fld("Часов", "etHours", t.hours, "number")}
+      ${fld("Инструктор", "etInstr", t.instructor)}
+      ${fld("Теория", "etTh", t.theoryResult)}
+      ${fld("Практика", "etPr", t.practiceResult)}
+      ${fld("№ удостоверения", "etCert", t.certNo)}
+      ${fld("Действует до", "etValid", t.validUntil, "date")}
+    </div>
+    <div class="fld" style="margin-top:10px"><label>Примечание</label><input type="text" id="etNote" value="${esc(t.note)}"></div>
+    <div class="modal-actions">
+      <button class="btn red" style="margin-right:auto" onclick="deleteTraining('${esc(id)}')">Удалить запись</button>
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" onclick="updateTraining('${esc(id)}')">Сохранить</button>
+    </div>`);
+}
+
+async function updateTraining(id) {
+  const v = x => document.getElementById(x).value.trim();
+  try {
+    await call("updateTraining", { record: { id, date: v("etDate"), kind: v("etKind"), hours: v("etHours"), instructor: v("etInstr"),
+      theoryResult: v("etTh"), practiceResult: v("etPr"), certNo: v("etCert"), validUntil: v("etValid"), note: v("etNote") } });
+    toast("Сохранено"); closeModal(); reloadAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function deleteTraining(id) {
+  if (!confirm("Удалить запись об обучении? Номер удостоверения повторно не выдаётся.")) return;
+  try { await call("deleteTraining", { id }); toast("Удалено"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ══════════════════════════════════════════════════════
+// ТЕСТЫ
+// ══════════════════════════════════════════════════════
+function renderTests() {
+  const box = document.getElementById("testsList");
+  if (!DATA.tests.length) { box.innerHTML = `<div class="empty">Тестов нет</div>`; return; }
+  box.innerHTML = `<div class="tbl-wrap"><table class="t"><tr><th>Название</th><th>Вопросов в банке</th><th>В попытке</th><th>Проходной</th><th>Время</th><th>Попыток</th><th>Сдали</th><th>Статус</th><th></th></tr>` +
+    DATA.tests.map(t => {
+      const rs = DATA.results.filter(r => r.testId === t.id);
+      const n = (t.questions || []).length;
+      return `<tr><td><b>${esc(t.title)}</b></td><td>${n}</td><td>${Number(t.sampleSize) || n}</td><td>${esc(t.passPercent)}%</td>
+        <td>${Number(t.timeLimitMin) ? esc(t.timeLimitMin) + " мин" : "—"}</td><td>${rs.length}</td><td>${rs.filter(r => r.passed === "true").length}</td>
+        <td>${t.active === "false" ? `<span class="pill none">выключен</span>` : `<span class="pill ok">активен</span>`}</td>
+        <td><button class="btn ghost sm" data-edit-test="${esc(t.id)}">Редактировать</button></td></tr>`;
+    }).join("") + `</table></div>`;
+  box.querySelectorAll("[data-edit-test]").forEach(b => b.addEventListener("click", () => openTest(b.dataset.editTest)));
+}
+
+let TEST_Q = [];
+function openTest(id) {
+  const t = id ? DATA.tests.find(x => x.id === id) : { title: "", passPercent: 80, sampleSize: 15, timeLimitMin: 20, active: "true", questions: [] };
+  if (!t) return;
+  TEST_Q = JSON.parse(JSON.stringify(t.questions || []));
+  if (!TEST_Q.length) TEST_Q.push({ q: "", opts: ["", "", ""], correct: 0 });
+  openModal(`
+    <h2>${id ? "Редактирование теста" : "Новый тест"}</h2>
+    <div class="grid2">
+      ${fld("Название *", "tTitle", t.title)}
+      <div class="fld"><label>Статус</label><select id="tActive"><option value="true" ${t.active !== "false" ? "selected" : ""}>Активен — виден работникам</option><option value="false" ${t.active === "false" ? "selected" : ""}>Выключен</option></select></div>
+    </div>
+    <div class="grid3" style="margin-top:10px">
+      ${fld("Проходной балл, %", "tPass", t.passPercent, "number", 'min="1" max="100"')}
+      ${fld("Вопросов в попытке (0 = все)", "tSample", t.sampleSize, "number", 'min="0"')}
+      ${fld("Время, мин (0 = без ограничения)", "tTime", t.timeLimitMin, "number", 'min="0"')}
+    </div>
+    <div class="muted" style="margin-top:6px">Каждому работнику вопросы выбираются из банка случайно, варианты ответов перемешиваются. Правильный ответ отмечается кружком слева.</div>
+    <div class="sect">Вопросы <span id="tQcnt" style="text-transform:none"></span></div>
+    <div id="tQList"></div>
+    <button class="btn ghost" onclick="addQuestion()">+ Вопрос</button>
+    <div class="modal-actions">
+      ${id ? `<button class="btn red" style="margin-right:auto" onclick="deleteTest('${esc(id)}')">Удалить тест</button>` : ""}
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" id="tSaveBtn" onclick="saveTest('${esc(id || "")}')">Сохранить</button>
+    </div>`, true);
+  renderQEdit();
+}
+
+function readQEdit() {
+  document.querySelectorAll("#tQList .q-edit").forEach((el, i) => {
+    const q = TEST_Q[i]; if (!q) return;
+    q.q = el.querySelector("textarea").value;
+    q.opts = Array.from(el.querySelectorAll(".q-opt input[type=text]")).map(x => x.value);
+    const r = el.querySelector(".q-opt input[type=radio]:checked");
+    q.correct = r ? Number(r.value) : -1;
+  });
+}
+
+function renderQEdit() {
+  document.getElementById("tQcnt").textContent = `· ${TEST_Q.length}`;
+  document.getElementById("tQList").innerHTML = TEST_Q.map((q, i) => `
+    <div class="q-edit">
+      <div class="hd"><b style="padding-top:10px">${i + 1}.</b><textarea rows="2" placeholder="Текст вопроса">${esc(q.q)}</textarea>
+        <button class="btn red sm" data-delq="${i}" title="Удалить вопрос">✕</button></div>
+      ${q.opts.map((o, j) => `<div class="q-opt"><input type="radio" name="qc${i}" value="${j}" ${Number(q.correct) === j ? "checked" : ""} title="Правильный ответ">
+        <input type="text" value="${esc(o)}" placeholder="Вариант ${j + 1}"><button class="btn ghost sm" data-delo="${i}:${j}">−</button></div>`).join("")}
+      <button class="btn ghost sm" style="margin-top:6px" data-addo="${i}">+ вариант</button>
+    </div>`).join("");
+  const box = document.getElementById("tQList");
+  box.querySelectorAll("[data-delq]").forEach(b => b.addEventListener("click", () => {
+    readQEdit(); TEST_Q.splice(Number(b.dataset.delq), 1); renderQEdit();
+  }));
+  box.querySelectorAll("[data-addo]").forEach(b => b.addEventListener("click", () => {
+    readQEdit(); TEST_Q[Number(b.dataset.addo)].opts.push(""); renderQEdit();
+  }));
+  box.querySelectorAll("[data-delo]").forEach(b => b.addEventListener("click", () => {
+    readQEdit();
+    const [i, j] = b.dataset.delo.split(":").map(Number);
+    const q = TEST_Q[i];
+    if (q.opts.length <= 2) return toast("Нужно минимум 2 варианта", true);
+    q.opts.splice(j, 1);
+    if (q.correct === j) q.correct = -1; else if (q.correct > j) q.correct--;
+    renderQEdit();
+  }));
+}
+function addQuestion() { readQEdit(); TEST_Q.push({ q: "", opts: ["", "", ""], correct: 0 }); renderQEdit();
+  const l = document.querySelectorAll("#tQList .q-edit"); l[l.length - 1].scrollIntoView({ behavior: "smooth" }); }
+
+async function saveTest(id) {
+  readQEdit();
+  // Пустые варианты убираем, номер правильного пересчитываем
+  const qs = TEST_Q.map((q, i) => {
+    const keep = q.opts.map((o, j) => ({ o: o.trim(), j })).filter(x => x.o);
+    return { q: q.q.trim(), opts: keep.map(x => x.o), correct: keep.findIndex(x => x.j === q.correct), n: i + 1 };
+  });
+  const bad = qs.find(q => !q.q || q.opts.length < 2 || q.correct < 0);
+  if (bad) return toast(`Вопрос ${bad.n}: нужен текст, 2+ варианта и отмеченный правильный ответ`, true);
+  const test = {
+    id: id || "", title: document.getElementById("tTitle").value.trim(),
+    passPercent: document.getElementById("tPass").value, sampleSize: document.getElementById("tSample").value,
+    timeLimitMin: document.getElementById("tTime").value, active: document.getElementById("tActive").value === "true",
+    questions: qs.map(q => ({ q: q.q, opts: q.opts, correct: q.correct }))
+  };
+  const btn = document.getElementById("tSaveBtn"); btn.disabled = true;
+  try { await call("saveTest", { test }); toast("Тест сохранён"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); btn.disabled = false; }
+}
+
+async function deleteTest(id) {
+  if (!confirm("Удалить тест? Результаты останутся в журнале.")) return;
+  try { await call("deleteTest", { id }); toast("Удалено"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function filteredResults() {
+  const tf = document.getElementById("resTestF").value, pf = document.getElementById("resPassF").value;
+  return DATA.results.filter(r => (!tf || r.testId === tf) && (!pf || r.passed === pf))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+function renderResults() {
+  const list = filteredResults();
+  const t = document.getElementById("resTable");
+  t.innerHTML = list.length ? resultsTableHTML(list).replace(/^<div class="tbl-wrap"><table class="t">|<\/table><\/div>$/g, "") : `<tr><td class="empty">Результатов нет</td></tr>`;
+  bindRows(t);
+}
+["resTestF","resPassF"].forEach(id => document.getElementById(id).addEventListener("change", renderResults));
+
+function resultsTableHTML(list, noName) {
+  return `<div class="tbl-wrap"><table class="t"><tr><th>Дата</th>${noName ? "" : "<th>ФИО</th>"}<th>Тест</th><th>Баллы</th><th>%</th><th>Итог</th><th>Время</th></tr>` +
+    list.map(r => `<tr class="row" data-res="${esc(r.id)}"><td class="muted" style="white-space:nowrap">${esc(String(r.date).slice(0, 16))}</td>
+      ${noName ? "" : `<td><b>${esc(r.fio)}</b></td>`}<td>${esc(r.testTitle)}</td><td>${esc(r.score)}/${esc(r.total)}</td><td>${esc(r.percent)}%</td>
+      <td>${r.passed === "true" ? `<span class="pill ok">сдал</span>` : `<span class="pill bad">не сдал</span>`}</td>
+      <td class="muted">${Math.round(Number(r.durationSec || 0) / 60)} мин</td></tr>`).join("") + `</table></div>`;
+}
+
+function openResult(id) {
+  const r = DATA.results.find(x => x.id === id);
+  if (!r) return;
+  openModal(`
+    <h2>${esc(r.fio)} — ${esc(r.testTitle)}</h2>
+    <div class="muted" style="margin-bottom:10px">${esc(r.date)} · ${esc(r.score)} из ${esc(r.total)} (${esc(r.percent)}%) · ${r.passed === "true" ? "сдал" : "не сдал"} · ${Math.round(Number(r.durationSec || 0) / 60)} мин</div>
+    ${(r.answers || []).map((a, i) => `<div style="padding:8px 10px;border-left:3px solid ${a.ok ? "var(--green)" : "var(--red)"};background:${a.ok ? "var(--greenbg)" : "var(--redbg)"};margin-bottom:6px;border-radius:0 8px 8px 0;font-size:13px">
+      <b>${i + 1}. ${esc(a.q)}</b><div>Ответ: ${esc(a.chosen || "— без ответа —")}</div>${a.ok ? "" : `<div class="muted">Правильно: ${esc(a.correct)}</div>`}</div>`).join("")}
+    <div class="modal-actions">
+      <button class="btn red" style="margin-right:auto" onclick="deleteResult('${esc(id)}')">Удалить результат</button>
+      <button class="btn ghost" onclick="closeModal()">Закрыть</button>
+    </div>`);
+}
+async function deleteResult(id) {
+  if (!confirm("Удалить результат теста?")) return;
+  try { await call("deleteResult", { id }); toast("Удалено"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function exportResults() {
+  if (!window.XLSX) return toast("Библиотека Excel не загрузилась", true);
+  const rows = filteredResults().map(r => ({ "Дата": r.date, "ФИО": r.fio, "ИИН": r.iin, "Тест": r.testTitle,
+    "Баллы": Number(r.score), "Всего": Number(r.total), "%": Number(r.percent), "Итог": r.passed === "true" ? "сдал" : "не сдал",
+    "Время, мин": Math.round(Number(r.durationSec || 0) / 60) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Результаты");
+  XLSX.writeFile(wb, `БД_результаты_${BD.todayIso()}.xlsx`);
+}
+
+// ══════════════════════════════════════════════════════
+// УДОСТОВЕРЕНИЯ
+// ══════════════════════════════════════════════════════
+function certPool() {
+  let pool = DATA.training.filter(t => t.certNo);
+  if (document.getElementById("certOnlyLast").checked) {
+    const last = {};
+    pool.forEach(t => { const c = last[t.empId]; if (!c || (t.date + t.createdAt) > (c.date + c.createdAt)) last[t.empId] = t; });
+    pool = Object.values(last);
+  }
+  return pool.sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt) || a.fio.localeCompare(b.fio, "ru"));
+}
+function certShown() {
+  const q = document.getElementById("certSearch").value.trim().toLowerCase();
+  const d = document.getElementById("certDate").value;
+  return certPool().filter(t => (!q || `${t.fio} ${t.certNo}`.toLowerCase().includes(q)) && (!d || t.date === d));
+}
+function renderCertPick() {
+  const shown = certShown();
+  const box = document.getElementById("certPick");
+  box.innerHTML = shown.length ? shown.slice(0, 200).map(t => `
+    <label class="cert-item ${certSel.has(t.id) ? "sel" : ""}"><input type="checkbox" value="${esc(t.id)}" ${certSel.has(t.id) ? "checked" : ""}>
+      <span><b>${esc(t.fio)}</b><div class="muted">${esc(t.certNo)} · ${fmt(t.date)} → ${fmt(t.validUntil)}</div></span></label>`).join("")
+    : `<div class="empty" style="grid-column:1/-1">Нет выданных удостоверений${document.getElementById("certDate").value ? " за эту дату" : ""}</div>`;
+  box.querySelectorAll("input").forEach(i => i.addEventListener("change", () => {
+    if (i.checked) certSel.add(i.value); else certSel.delete(i.value);
+    renderCertPick();
+  }));
+  const n = certSel.size;
+  document.getElementById("certCount").textContent = `Выбрано: ${n}${n ? ` · листов А4: ${Math.ceil(n / 10)}` : ""}`;
+  renderCertPreview();
+}
+["certSearch","certDate","certOnlyLast"].forEach(id =>
+  document.getElementById(id).addEventListener(id === "certSearch" ? "input" : "change", renderCertPick));
+function certSelectAllShown() { certShown().forEach(t => certSel.add(t.id)); renderCertPick(); }
+function certClear() { certSel.clear(); renderCertPick(); }
+function selectedCerts() { return DATA.training.filter(t => certSel.has(t.id)).sort((a, b) => a.fio.localeCompare(b.fio, "ru")); }
+
+function renderCertPreview() {
+  const sel = selectedCerts().slice(0, 10);
+  const sheet = document.getElementById("certSheet");
+  sheet.innerHTML = sel.map(certCardHTML).join("") + Array(Math.max(0, 10 - sel.length)).fill(
+    `<div style="width:85.6mm;height:53.98mm;border:1px dashed #E2E8F0;border-radius:3mm;display:flex;align-items:center;justify-content:center"><span style="color:#CBD5E1;font-size:11px">пусто</span></div>`).join("");
+  fitNames(sheet);
+}
+
+function certCardHTML(t) {
+  const e = empById(t.empId) || {};
+  const s = DATA.settings || {};
+  const photo = e.photoUrl
+    ? `<img src="${esc(e.photoUrl)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block">`
+    : `<div style="width:100%;height:100%;background:#EEF2F7;display:flex;align-items:center;justify-content:center;font-size:5pt;color:#94A3B8;font-weight:700;text-align:center">ФОТО<br>СУРЕТ</div>`;
+  return `<div style="width:85.6mm;height:53.98mm;position:relative;break-inside:avoid;page-break-inside:avoid;border-radius:3.5mm;overflow:hidden;
+    background:#fff;border:.3mm solid rgba(11,26,53,.12);font-family:Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+    <div style="position:absolute;left:0;top:0;bottom:0;width:1.2mm;background:linear-gradient(180deg,#F4A52A,#D97706 50%,#F4A52A)"></div>
+    <div style="background:linear-gradient(135deg,#0B1A35 0%,#1A3060 100%);height:11mm;padding:0 3mm 0 4mm;display:flex;align-items:center;justify-content:space-between">
+      <img src="${BD.LOGO}" style="height:8mm;width:auto;object-fit:contain;opacity:.95">
+      <div style="text-align:right">
+        <div style="font-size:6.3pt;font-weight:700;color:#F4A52A;letter-spacing:.02em;line-height:1.15">БЕЗОПАСНОЕ ВОЖДЕНИЕ</div>
+        <div style="font-size:4.3pt;color:rgba(255,255,255,.6);letter-spacing:.03em">ҚАУІПСІЗ ЖҮРГІЗУ · ПИКАП</div>
+      </div>
+    </div>
+    <div style="display:flex;height:42.98mm;margin-left:1.2mm">
+      <div style="flex:1;padding:2.2mm 2.5mm 2mm 3mm;display:flex;flex-direction:column;justify-content:space-between;min-width:0;overflow:hidden">
+        <div>
+          <div class="card-name-fit" style="font-size:11.5pt;font-weight:700;color:#0B1A35;text-transform:uppercase;line-height:1.05;word-break:break-word">${esc(t.fio)}</div>
+          <div style="font-size:5.8pt;color:#475569;margin-top:1mm;line-height:1.25;overflow:hidden;max-height:5mm">${esc([e.position, e.org].filter(Boolean).join(" · "))}</div>
+          <div style="margin-top:1.2mm"><span style="display:inline-block;background:#FFF7E6;color:#B45309;font-size:6pt;font-weight:700;padding:.7mm 2.2mm;border-radius:99px;border:.3mm solid #F7D59B">№ ${esc(t.certNo)}</span></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:2mm">
+          <span style="font-size:4.5pt;color:#94A3B8;white-space:nowrap;font-weight:600;text-transform:uppercase">Инструктор:</span>
+          <span style="font-size:5.5pt;color:#0B1A35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.instructor || s.instructorName || "")}</span>
+          <div style="flex:1;height:.2mm;background:rgba(11,26,53,.2);min-width:6mm"></div>
+        </div>
+        <div style="display:flex;border-top:.3mm solid #E2E8F0;padding-top:1.3mm">
+          <div style="flex:1;padding-right:2mm">
+            <div style="font-size:4.8pt;font-weight:700;color:#94A3B8;text-transform:uppercase;margin-bottom:.4mm">Дата обучения</div>
+            <div style="font-size:10pt;font-weight:700;color:#0B1A35">${fmt(t.date)}</div>
+          </div>
+          <div style="width:.3mm;background:#E2E8F0;margin-right:2mm"></div>
+          <div style="flex:1">
+            <div style="font-size:4.8pt;font-weight:700;color:#B45309;text-transform:uppercase;margin-bottom:.4mm">Действительно до</div>
+            <div style="font-size:10pt;font-weight:700;color:#B45309">${fmt(t.validUntil)}</div>
+          </div>
+        </div>
+      </div>
+      <div style="width:26mm;flex-shrink:0;overflow:hidden;border-left:.3mm solid #E2E8F0">${photo}</div>
+    </div>
+  </div>`;
+}
+
+// Уменьшаем кегль ФИО, пока влезает в 3 строки
+function fitNames(root) {
+  root.querySelectorAll(".card-name-fit").forEach(el => {
+    if (!el.dataset.base) el.dataset.base = parseFloat(getComputedStyle(el).fontSize);
+    let size = parseFloat(el.dataset.base);
+    const maxH = size * 1.05 * 3 + 1;
+    el.style.fontSize = size + "px";
+    while ((el.scrollHeight > maxH || el.scrollWidth > el.clientWidth + 1) && size > el.dataset.base * 0.6) {
+      size -= 0.5; el.style.fontSize = size + "px";
+    }
+  });
+}
+
+async function printCerts() {
+  const sel = selectedCerts();
+  if (!sel.length) return toast("Выберите удостоверения", true);
+  const noPhoto = sel.filter(t => !(empById(t.empId) || {}).photoUrl).length;
+  if (noPhoto && !confirm(`У ${noPhoto} из ${sel.length} нет фото. Печатать с пустым местом под фото?`)) return;
+  let area = document.getElementById("printArea");
+  if (area) area.remove();
+  area = document.createElement("div");
+  area.id = "printArea";
+  area.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff;display:grid;grid-template-columns:85.6mm 85.6mm;gap:3mm;padding:5mm";
+  area.innerHTML = sel.map(certCardHTML).join("");
+  document.body.appendChild(area);
+  fitNames(area);
+  await waitImages(area);
+  area.style.cssText = "display:none";
+  window.print();
+}
+
+function waitImages(root) {
+  return Promise.all(Array.from(root.querySelectorAll("img")).map(img => img.complete ? null : new Promise(res => {
+    img.addEventListener("load", res, { once: true }); img.addEventListener("error", res, { once: true }); setTimeout(res, 5000);
+  }))).then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+// ══════════════════════════════════════════════════════
+// QR
+// ══════════════════════════════════════════════════════
+const QR_PAGES = { anketa: "bd-anketa.html", test: "bd-test.html" };
+function renderQr() {
+  [["anketa", "qrAnketa", "urlAnketa"], ["test", "qrTest", "urlTest"]].forEach(([k, box, u]) => {
+    const url = BD.pageUrl(QR_PAGES[k]);
+    document.getElementById(u).textContent = url;
+    const el = document.getElementById(box);
+    el.innerHTML = "";
+    if (window.QRCode) new QRCode(el, { text: url, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.H });
+    else el.textContent = "QR-библиотека не загрузилась";
+  });
+}
+function copyText(k) {
+  const url = BD.pageUrl(QR_PAGES[k]);
+  navigator.clipboard.writeText(url).then(() => toast("Ссылка скопирована"), () => prompt("Скопируйте ссылку:", url));
+}
+async function printPoster(k) {
+  const url = BD.pageUrl(QR_PAGES[k]);
+  const title = k === "anketa" ? "Анкета водителя пикапа" : "Тест: безопасное вождение пикапа";
+  const sub = k === "anketa" ? "Отсканируйте камерой телефона и заполните анкету" : "Отсканируйте камерой телефона и войдите по ИИН";
+  let area = document.getElementById("printArea");
+  if (area) area.remove();
+  area = document.createElement("div");
+  area.id = "printArea"; area.className = "poster";
+  area.style.cssText = "position:fixed;left:-9999px;top:0";
+  area.innerHTML = `<div style="width:210mm;height:296mm;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Arial,sans-serif;color:#0B1A35;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+    <div style="background:#0B1A35;width:100%;padding:12mm 0;margin-bottom:auto"><img src="${BD.LOGO}" style="height:16mm"></div>
+    <div style="font-size:36pt;font-weight:800;margin:0 15mm 6mm">🚙 ${esc(title)}</div>
+    <div style="font-size:18pt;color:#475569;margin-bottom:12mm">${esc(sub)}</div>
+    <div id="posterQr" style="padding:6mm;border:2mm solid #F4A52A;border-radius:8mm"></div>
+    <div style="font-size:11pt;color:#64748B;margin-top:8mm;word-break:break-all;padding:0 20mm">${esc(url)}</div>
+    <div style="margin-top:auto;padding:10mm;font-size:12pt;color:#64748B">Обучение безопасному вождению · ${esc((DATA.settings || {}).orgName || "")}</div>
+  </div>`;
+  document.body.appendChild(area);
+  new QRCode(area.querySelector("#posterQr"), { text: url, width: 480, height: 480, correctLevel: QRCode.CorrectLevel.H });
+  await waitImages(area);
+  area.style.cssText = "display:none";
+  window.print();
+}
+
+// ══════════════════════════════════════════════════════
+// БИБЛИОТЕКА
+// ══════════════════════════════════════════════════════
+function renderLib() {
+  const q = document.getElementById("libSearch").value.trim().toLowerCase();
+  const tf = document.getElementById("libTypeF").value;
+  const list = DATA.library.filter(l => (!tf || l.docType === tf) &&
+    (!q || `${l.title} ${l.number} ${l.description}`.toLowerCase().includes(q)));
+  const icon = t => /закон|кодекс/i.test(t) ? "⚖️" : /постановл|приказ/i.test(t) ? "📜" : /видео/i.test(t) ? "🎬" : /инструкц/i.test(t) ? "📘" : "📄";
+  document.getElementById("libList").innerHTML = list.length ? list.map(l => `
+    <div class="lib-item"><div class="ic">${icon(l.docType)}</div>
+      <div style="flex:1">
+        <div class="tt">${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>` : esc(l.title)}</div>
+        <div class="muted">${esc([l.docType, l.number].filter(Boolean).join(" · "))}</div>
+        ${l.description ? `<div style="font-size:13px;margin-top:3px">${esc(l.description)}</div>` : ""}
+      </div>
+      <button class="btn ghost sm" data-edit-lib="${esc(l.id)}">✎</button>
+    </div>`).join("") : `<div class="empty">Документов нет</div>`;
+  document.querySelectorAll("[data-edit-lib]").forEach(b => b.addEventListener("click", () => openLib(b.dataset.editLib)));
+}
+["libSearch","libTypeF"].forEach(id => document.getElementById(id).addEventListener(id === "libSearch" ? "input" : "change", renderLib));
+
+function openLib(id) {
+  const l = id ? DATA.library.find(x => x.id === id) : {};
+  if (!l) return;
+  openModal(`
+    <h2>${id ? "Документ" : "Новый документ"}</h2>
+    <div class="grid2">
+      ${fld("Название *", "lTitle", l.title)}
+      <div class="fld"><label>Тип</label><input type="text" id="lType" value="${esc(l.docType || "")}" list="libTypes">
+        <datalist id="libTypes">${LIB_TYPES.map(t => `<option value="${esc(t)}">`).join("")}</datalist></div>
+      ${fld("Номер и дата", "lNum", l.number, "text", 'placeholder="№ 194-V от 17.04.2014"')}
+      ${fld("Ссылка (https://…)", "lUrl", l.url)}
+    </div>
+    <div class="fld" style="margin-top:10px"><label>Описание</label><textarea id="lDesc" rows="2">${esc(l.description || "")}</textarea></div>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn ghost sm" onclick="document.getElementById('lFile').click()">📎 Загрузить файл (PDF, DOCX…)</button>
+      <span class="muted" id="lFileSt">до 20 МБ, файл ляжет в папку модуля на Google Диске</span>
+      <input type="file" id="lFile" style="display:none">
+    </div>
+    <div class="modal-actions">
+      ${id ? `<button class="btn red" style="margin-right:auto" onclick="deleteLib('${esc(id)}')">Удалить</button>` : ""}
+      <button class="btn ghost" onclick="closeModal()">Отмена</button>
+      <button class="btn" id="lSaveBtn" onclick="saveLib('${esc(id || "")}')">Сохранить</button>
+    </div>`);
+  document.getElementById("lFile").addEventListener("change", uploadLibFile);
+}
+
+async function uploadLibFile(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const st = document.getElementById("lFileSt");
+  if (f.size > 20 * 1024 * 1024) { st.textContent = "Файл больше 20 МБ"; return; }
+  st.textContent = "Загрузка…";
+  const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+  try {
+    const r = await call("uploadLibraryFile", { fileName: f.name, mime: f.type || "application/octet-stream", base64: b64 }, { timeout: 180000, noRetry: true });
+    document.getElementById("lUrl").value = r.url;
+    if (!document.getElementById("lTitle").value) document.getElementById("lTitle").value = f.name.replace(/\.[^.]+$/, "");
+    st.textContent = "✓ Загружено — нажмите «Сохранить»";
+  } catch (e) { st.textContent = e.message; }
+}
+
+async function saveLib(id) {
+  const v = x => document.getElementById(x).value.trim();
+  const item = { id: id || "", title: v("lTitle"), docType: v("lType"), number: v("lNum"), url: v("lUrl"), description: v("lDesc") };
+  if (!item.title) return toast("Укажите название", true);
+  if (item.url && !/^https:\/\//i.test(item.url)) return toast("Ссылка должна начинаться с https://", true);
+  try { await call("saveLibrary", { item }); toast("Сохранено"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteLib(id) {
+  if (!confirm("Удалить документ из библиотеки? Файл на Диске останется.")) return;
+  try { await call("deleteLibrary", { id }); toast("Удалено"); closeModal(); reloadAll(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ══════════════════════════════════════════════════════
+// НАСТРОЙКИ
+// ══════════════════════════════════════════════════════
+function renderSettings() {
+  const s = DATA.settings || {};
+  const ro = ROLE !== "master" ? "disabled" : "";
+  document.getElementById("setForm").innerHTML = `
+    ${fld("Инструктор по умолчанию (ФИО на удостоверении)", "sInstr", s.instructorName, "text", ro)}
+    ${fld("Организация (на плакатах и в анкете)", "sOrg", s.orgName, "text", ro)}
+    ${fld("Срок действия удостоверения, мес.", "sMonths", s.validMonths, "number", 'min="1" max="120" ' + ro)}
+    ${fld("Префикс номера удостоверения", "sPrefix", s.certPrefix, "text", ro)}`;
+  document.getElementById("setActions").innerHTML = ROLE === "master"
+    ? `<button class="btn" onclick="saveSettings()">Сохранить</button>`
+    : `<span class="muted">Эти параметры меняет мастер</span>`;
+  document.getElementById("pinPanel").style.display = ROLE === "master" ? "block" : "none";
+  document.getElementById("sheetLink").innerHTML = s.sheetUrl ? `Таблица модуля: <a href="${esc(s.sheetUrl)}" target="_blank" rel="noopener">открыть в Google Таблицах</a>` : "";
+}
+async function saveSettings() {
+  const v = x => document.getElementById(x).value.trim();
+  try {
+    await call("saveSettings", { settings: { instructorName: v("sInstr"), orgName: v("sOrg"), validMonths: v("sMonths"), certPrefix: v("sPrefix") } });
+    toast("Настройки сохранены"); reloadAll();
+  } catch (e) { toast(e.message, true); }
+}
+async function savePins() {
+  const pi = document.getElementById("setPinI").value.trim(), pm = document.getElementById("setPinM").value.trim();
+  if (!pi && !pm) return toast("Введите новый PIN", true);
+  try {
+    await call("saveSettings", { settings: { pinInstructor: pi, pinMaster: pm } });
+    if (pm) { PIN = pm; sessionStorage.setItem("bd_pin", pm); }
+    document.getElementById("setPinI").value = ""; document.getElementById("setPinM").value = "";
+    toast("PIN изменён");
+  } catch (e) { toast(e.message, true); }
+}
+async function loadLog() {
+  try {
+    const r = await call("getLog");
+    document.getElementById("logBox").innerHTML = r.log.length ? `<div class="tbl-wrap"><table class="t"><tr><th>Когда</th><th>Кто</th><th>Что</th></tr>` +
+      r.log.map(l => `<tr><td class="muted" style="white-space:nowrap">${esc(l.ts)}</td><td>${esc(l.role === "master" ? "мастер" : l.role === "instructor" ? "инструктор" : l.role)}</td><td>${esc(l.details)}</td></tr>`).join("") + `</table></div>` : "Пусто";
+  } catch (e) { toast(e.message, true); }
+}
+
+// ══════════════════════════════════════════════════════
+// СТАРТ
+// ══════════════════════════════════════════════════════
+(function init() {
+  const saved = sessionStorage.getItem("bd_pin");
+  if (!BD.API) {
+    document.getElementById("loginErr").textContent = "Модуль ещё не подключён к серверу: задайте адрес в bd-config.js";
+  }
+  if (saved && BD.API) {
+    BD.api("login", { pin: saved }).then(r => {
+      if (r.ok) { PIN = saved; ROLE = r.role; enterApp(); }
+    }).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
