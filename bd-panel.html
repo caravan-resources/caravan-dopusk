@@ -2128,7 +2128,7 @@ async function processSignature(file) {
     const i = (y * w + x) * 4, j = (Math.min(sh - 1, y >> 4) * sw + Math.min(sw - 1, x >> 4)) * 4;
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const lum = .3 * r + .59 * g + .11 * b, bl = .3 * bg[j] + .59 * bg[j + 1] + .11 * bg[j + 2];
-    const v = Math.max((b - (r + g) / 2 - 14) * 7, (bl - lum - 35) * 4);
+    const v = Math.max((b - (r + g) / 2 - 12) * 18, (bl - lum - 35) * 10);
     ink[y * w + x] = v;
     if (v > 80) { xs.push(x); ys.push(y); }
   }
@@ -2142,12 +2142,21 @@ async function processSignature(file) {
   const ox = oc.getContext("2d"), od = ox.createImageData(cw, ch);
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
     const o = (y * cw + x) * 4;
-    od.data[o] = 0; od.data[o + 1] = 51; od.data[o + 2] = 230; od.data[o + 3] = Math.min(255, ink[(y + y0) * w + x + x0] * 1.7);
+    // утолщаем линию: максимум по соседям 3×3
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const yy = y + y0 + dy, xx = x + x0 + dx;
+      if (yy >= 0 && yy < h && xx >= 0 && xx < w) m = Math.max(m, ink[yy * w + xx]);
+    }
+    od.data[o] = 0; od.data[o + 1] = 40; od.data[o + 2] = 255; od.data[o + 3] = m;
   }
   ox.putImageData(od, 0, 0);
   const H = 240, fw = Math.max(1, Math.round(cw * H / ch));
   const fc = document.createElement("canvas"); fc.width = fw; fc.height = H;
   const fx = fc.getContext("2d"); fx.imageSmoothingQuality = "high"; fx.drawImage(oc, 0, 0, fw, H);
+  const fd = fx.getImageData(0, 0, fw, H);
+  for (let i = 3; i < fd.data.length; i += 4) fd.data[i] = Math.min(255, fd.data[i] * 1.6);
+  fx.putImageData(fd, 0, 0);
   return fc.toDataURL("image/png");
 }
 document.getElementById("sigFile").addEventListener("change", async e => {
