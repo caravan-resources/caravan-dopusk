@@ -918,7 +918,9 @@ td { padding:8px; border-bottom:1px solid var(--border); }
       <div class="panel">
         <div class="panel-title">
           Печать допусков
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="refreshPrintList(this)">Обновить список</button>
+            <button class="btn-gold" style="width:auto;padding:7px 12px" onclick="selectPassedPrint()">Выбрать всех сдавших</button>
             <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="selectAllPrint()">Выбрать всех</button>
             <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="clearPrintSelect()">Сбросить</button>
             <button class="btn-gold" style="width:auto;padding:7px 14px" onclick="printCards()">🖨 Печать / PDF</button>
@@ -938,6 +940,7 @@ td { padding:8px; border-bottom:1px solid var(--border); }
         </div>
         <div id="printSelectList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-bottom:16px"></div>
         <div style="font-size:12px;color:var(--gray)" id="printSelectedCount">Выбрано: 0 / 10</div>
+        <div style="font-size:12px;color:var(--gray);margin-top:4px" id="printNote"></div>
       </div>
 
       <div class="panel no-print">
@@ -4420,18 +4423,75 @@ function togglePrint(id) {
   renderPrintSelect();
 }
 
+// Перечитать работников и результаты тестов без перезагрузки страницы:
+// данные грузятся один раз при открытии, поэтому сдавший позже в списке не виден.
+async function refreshPrintList(btn) {
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "Обновляю...";
+  try {
+    await loadAll(["employees", "results"]);
+    const failed = document.getElementById("loadErrorBanner")?.style.display === "block";
+    setPrintNote(failed ? "Не удалось обновить список — проверьте связь и нажмите ещё раз."
+      : "Список обновлён в " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + ".");
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
+function setPrintNote(text) {
+  const el = document.getElementById("printNote");
+  if (el) el.textContent = text;
+}
+
+// Сдавшие «Допуск в карьер»: в базе есть сданный тест С ОТВЕТАМИ и действующий
+// срок допуска. Учитывает поиск и организацию; прежний выбор заменяется.
+function selectPassedPrint() {
+  if (!(DATA.results || []).length || !DATA.employees.length) {
+    setPrintNote("Данные ещё не загружены. Дождитесь загрузки или нажмите «Обновить список».");
+    return;
+  }
+  const norm = n => String(n || "").trim().toLowerCase();
+  const passed = new Set(DATA.results
+    .filter(r => r.testId === "t1" && String(r.result || "").startsWith("Сдал") && r.answers)
+    .map(r => norm(r.empName)));
+  const q   = norm(document.getElementById("searchPrint")?.value);
+  const org = orgFilterValue("filterOrgPrint");
+  const d = new Date();
+  const today = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  let noTest = 0, expired = 0, noDate = 0;
+  printSelected.clear();
+  DATA.employees.forEach(e => {
+    if (q && !norm(e.name).includes(q)) return;
+    if (!orgMatchesEmp(e, org)) return;
+    const ok = passed.has(norm(e.name));
+    if (!e.passDate) { if (ok) noDate++; return; }
+    if (!ok) { noTest++; return; }
+    if (e.validUntil && String(e.validUntil).slice(0,10) < today) { expired++; return; }
+    printSelected.add(e.id);
+  });
+  renderPrintSelect();
+  const skipped = [];
+  if (noTest)  skipped.push("дата есть, но нет теста с ответами — " + noTest);
+  if (expired) skipped.push("срок допуска истёк — " + expired);
+  if (noDate)  skipped.push("тест сдан, но нет даты в карточке — " + noDate);
+  setPrintNote(skipped.length ? "Не выбраны: " + skipped.join("; ") + "." : "");
+}
+
 function selectAllPrint() {
   const q  = (document.getElementById("searchPrint")?.value||"").toLowerCase();
   const fs = document.getElementById("filterPrintSite")?.value||"all";
+  const org = orgFilterValue("filterOrgPrint");
   DATA.employees.filter(e => {
     if (q && !(e.name||"").toLowerCase().includes(q)) return false;
     if (fs !== "all" && (e.site||"").trim() !== fs) return false;
+    if (!orgMatchesEmp(e, org)) return false;
     return true;
   }).forEach(e=>printSelected.add(e.id));
   renderPrintSelect();
 }
 
 function clearPrintSelect() {
+  setPrintNote("");
   printSelected.clear();
   renderPrintSelect();
 }
