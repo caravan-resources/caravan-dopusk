@@ -105,9 +105,9 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <div class="scans" style="grid-template-columns:1fr">
       <div class="scan" id="scanFrontBox" data-side="front"><span style="font-size:22px">🪪</span>Лицевая сторона</div>
     </div>
-    <div class="hint">Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
+    <div class="hint">Можно сфотографировать или выбрать готовый скан (фото или PDF). Положите ВУ на тёмный стол, снимайте сверху, чтобы текст читался и не было бликов.</div>
     <div class="hint" id="scanStatus"></div>
-    <input type="file" id="scanFile" accept="image/*" capture="environment" style="display:none">
+    <input type="file" id="scanFile" accept="image/*,application/pdf,.pdf" style="display:none">
   </div>
 
   <div class="card">
@@ -213,7 +213,7 @@ async function onScan(e) {
   st.style.color = "var(--gray)";
   st.textContent = "Обработка снимка…";
   try {
-    const r = await BD.compressPhoto(f, 1600);
+    const r = await BD.compressPhoto(await BD.scanToImage(f), 1600);
     SCANS[side] = r.base64;
     box.classList.add("has");
     box.innerHTML = `<img src="${r.dataUrl}" alt="">`;

@@ -277,7 +277,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
           <select id="roStatusF"><option value="">Все статусы</option><option>Ожидает скан</option><option>Скан прикреплён</option><option>Проведён</option></select>
         </div>
         <div class="tbl-wrap"><table class="t" id="roTable"></table></div>
-        <input type="file" id="roScanFile" accept="image/*,application/pdf" style="display:none">
+        <input type="file" id="roScanFile" accept="image/*,application/pdf,.pdf" style="display:none">
       </div>
     </div>
 
@@ -727,7 +727,7 @@ function openEmployee(id) {
               <button class="btn ghost sm" data-scan-up="${sd}">📷 Загрузить</button>
             </div></div>`).join("")}
         </div>
-        <input type="file" id="scanUpFile" accept="image/*" style="display:none">` : ""}
+        <input type="file" id="scanUpFile" accept="image/*,application/pdf,.pdf" style="display:none">` : ""}
         <div class="fld" style="margin-top:10px"><label>Примечание</label><textarea id="eNote" rows="2">${esc(e.note || "")}</textarea></div>
         ${id ? `<div class="muted" style="margin-top:6px">Источник: ${esc(e.source || "—")} · создан ${esc(e.createdAt || "—")} · изменён ${esc(e.updatedAt || "—")}</div>` : ""}
       </div>
@@ -819,7 +819,7 @@ function initScanSlots(empId) {
     if (!file) return;
     const box = document.getElementById("scanBox_" + side);
     try {
-      const p = await BD.compressPhoto(file, 1600);
+      const p = await BD.compressPhoto(await BD.scanToImage(file), 1600);
       box.innerHTML = `<img src="${p.dataUrl}" style="width:100%;height:100%;object-fit:cover;opacity:.5">`;
       const r = await call("uploadScan", { empId, side, base64: p.base64 }, { timeout: 90000, noRetry: true });
       SCAN_CACHE[r.fileId] = p.dataUrl;

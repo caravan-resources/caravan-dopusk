@@ -89,6 +89,43 @@
     });
   }
 
+  // PDF со сканом → первая страница картинкой (pdf.js грузится только при первом PDF)
+  var PDFJS_VER = "3.11.174";
+  var pdfjsPromise = null;
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!pdfjsPromise) pdfjsPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/" + PDFJS_VER + "/pdf.min.js";
+      s.onload = function () {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/" + PDFJS_VER + "/pdf.worker.min.js";
+        resolve(window.pdfjsLib);
+      };
+      s.onerror = function () { pdfjsPromise = null; reject(new Error("Не удалось загрузить модуль чтения PDF — проверьте интернет")); };
+      document.head.appendChild(s);
+    });
+    return pdfjsPromise;
+  }
+  function isPdf(file) { return !!file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")); }
+  async function pdfToImage(file) {
+    var lib = await loadPdfJs();
+    var buf = await file.arrayBuffer();
+    var pdf = await lib.getDocument({ data: buf }).promise;
+    var page = await pdf.getPage(1);
+    var v1 = page.getViewport({ scale: 1 });
+    var scale = Math.min(3, 2000 / Math.max(v1.width, v1.height));
+    var vp = page.getViewport({ scale: scale });
+    var c = document.createElement("canvas");
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    var blob = await new Promise(function (res) { c.toBlob(res, "image/jpeg", 0.9); });
+    return new File([blob], "scan.jpg", { type: "image/jpeg" });
+  }
+  // Скан ВУ: фото как есть, PDF — первой страницей
+  async function scanToImage(file) { return isPdf(file) ? pdfToImage(file) : file; }
+
   // Ссылки на страницы модуля — от текущего адреса, работает и на GitHub Pages, и локально
   function pageUrl(name) {
     return new URL(name, location.href).href.split("?")[0];
@@ -99,7 +136,7 @@
   window.BD = {
     get API() { return BD_API; },
     api: api, esc: esc, fmtDate: fmtDate, todayIso: todayIso, daysUntil: daysUntil,
-    compressPhoto: compressPhoto, pageUrl: pageUrl, LOGO: CR_LOGO_SRC,
+    compressPhoto: compressPhoto, scanToImage: scanToImage, isPdf: isPdf, pageUrl: pageUrl, LOGO: CR_LOGO_SRC,
     CATEGORIES: ["A", "B", "BE", "C", "CE", "D", "DE", "C1", "D1"],
     PICKUP_MODELS: ["Toyota Hilux", "Mitsubishi L200", "Isuzu D-Max", "Ford Ranger", "Nissan Navara", "JAC T6/T8", "Changan Hunter", "Great Wall Wingle/Poer", "УАЗ Пикап"]
   };
