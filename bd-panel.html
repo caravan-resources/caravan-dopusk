@@ -209,7 +209,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
         <div id="dashExpiring"></div>
       </div>
       <div class="panel">
-        <div class="panel-title">🆕 Новые анкеты (ждут проверки)</div>
+        <div class="panel-title">🆕 Новые заявки</div>
         <div id="dashNew"></div>
       </div>
       <div class="panel">
@@ -269,7 +269,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
             <button class="btn" onclick="rosterFromApps()">📋 Сформировать ростер из выбранных</button>
           </span>
         </div>
-        <div class="muted" style="margin-bottom:10px;line-height:1.5">Каждая анкета по QR — заявка. Заявки ждут здесь, пока их не включат в ростер.
+        <div class="muted" style="margin-bottom:10px;line-height:1.5">Заявку работник заполняет заранее по QR (вкладка «QR-коды»). Заявки ждут здесь, пока их не включат в ростер.
           Ростер формируется из выбранных заявок; QR-допуски к тесту выдаются участникам ростера на занятии (кнопка 🎫 в ростере).</div>
         <div class="tbl-wrap"><table class="t" id="appTable"></table></div>
       </div>
@@ -358,8 +358,8 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
         <div class="panel-title">QR-коды для работников</div>
         <div class="qr-grid">
           <div class="qr-card">
-            <div style="font-weight:800;font-size:15px">📝 Анкета</div>
-            <div class="muted">Работник заполняет данные с телефона — попадает в вашу базу со статусом «Новый»</div>
+            <div style="font-weight:800;font-size:15px">📝 Заявка на обучение</div>
+            <div class="muted">Работник заранее заполняет заявку с телефона — она попадает в «Заявки и ростеры», откуда вы формируете ростер</div>
             <div class="qr" id="qrAnketa" style="margin-top:12px"></div>
             <div class="u" id="urlAnketa"></div>
             <div style="display:flex;gap:8px;justify-content:center">
@@ -590,7 +590,7 @@ function renderDash() {
     ["orange", cnt("warn"), "Истекает ≤ 30 дней", "warn"],
     ["red", cnt("bad"), "Просрочено", "bad"],
     ["gray", cnt("none"), "Не обучены", "none"],
-    ["", newN, "Новые анкеты", "new"],
+    ["", newN, "Новые заявки", "new"],
     ["green", trMonth, "Обучено в этом месяце", ""]
   ].map(([c, v, l, f]) => `<div class="stat ${c} ${f ? "click" : ""}" data-f="${f}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
   document.querySelectorAll("#dashStats .stat.click").forEach(el => el.addEventListener("click", () => {
@@ -612,7 +612,7 @@ function renderDash() {
     <tr><th></th><th>ФИО</th><th>Организация / должность</th><th>Пришла</th></tr>
     ${nw.slice(0, 20).map(e => `<tr class="row" data-emp="${esc(e.id)}"><td>${avatar(e.photoUrl)}</td><td><b>${esc(e.fio)}</b></td>
       <td>${esc(e.org)}<div class="muted">${esc(e.position)}</div></td><td class="muted">${esc(e.createdAt)}</td></tr>`).join("")}
-    </table></div>` : `<div class="empty">Новых анкет нет</div>`;
+    </table></div>` : `<div class="empty">Новых заявок нет</div>`;
 
   const rs = DATA.results.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10);
   document.getElementById("dashResults").innerHTML = rs.length ? resultsTableHTML(rs) : `<div class="empty">Тесты ещё никто не сдавал</div>`;
@@ -1142,7 +1142,7 @@ function renderApps() {
   document.getElementById("appCount").textContent = list.length ? `· ${list.length}` : "";
   const c = document.getElementById("appCnt"); c.textContent = list.length; c.style.display = list.length ? "inline" : "none";
   const t = document.getElementById("appTable");
-  if (!list.length) { t.innerHTML = `<tr><td class="empty">Новых заявок нет. Работники подают их через анкету по QR (вкладка «QR-коды»).</td></tr>`; return; }
+  if (!list.length) { t.innerHTML = `<tr><td class="empty">Новых заявок нет. Работники подают их по QR со вкладки «QR-коды».</td></tr>`; return; }
   const vt = v => String(v || "").split(",").filter(Boolean).map(k => ({ "легковое": "легковой", "грузовое": "грузовой", "автобус": "автобус" }[k] || k)).join(", ");
   t.innerHTML = `<tr><th></th><th>Заявка</th><th>ФИО</th><th>Организация</th><th>Участок</th><th>Тип ТС</th><th>Обучение</th><th></th></tr>` +
     list.map(e => `<tr>
@@ -1926,8 +1926,8 @@ function copyText(k) {
 }
 async function printPoster(k) {
   const url = BD.pageUrl(QR_PAGES[k]);
-  const title = k === "anketa" ? "Анкета: безопасное вождение" : "Тест: безопасное вождение";
-  const sub = k === "anketa" ? "Отсканируйте камерой телефона и заполните анкету" : "Отсканируйте камерой телефона и войдите по ИИН";
+  const title = k === "anketa" ? "Заявка на обучение: безопасное вождение" : "Тест: безопасное вождение";
+  const sub = k === "anketa" ? "Отсканируйте камерой телефона и заполните заявку заранее" : "Отсканируйте камерой телефона и войдите по ИИН";
   let area = document.getElementById("printArea");
   if (area) area.remove();
   area = document.createElement("div");

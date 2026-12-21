@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Анкета — безопасное вождение</title>
+<title>Заявка на обучение — безопасное вождение</title>
 <style>
 :root { --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A; --red:#DC2626; --redbg:#FEF2F2;
   --green:#16A34A; --greenbg:#F0FDF4; --gray:#64748B; --light:#F1F5F9; --border:#E2E8F0; }
@@ -54,8 +54,8 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
 <body>
 
 <div class="header">
-  <h1>🚙 Анкета — безопасное вождение</h1>
-  <p id="hdrSub">Обучение безопасному вождению</p>
+  <h1>🚙 Заявка на обучение по безопасному вождению</h1>
+  <p id="hdrSub">Заполните заранее — инструктор включит вас в группу и сообщит дату занятия</p>
 </div>
 
 <div class="wrap" id="formWrap">
@@ -65,7 +65,7 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     <input type="text" id="fio" autocomplete="name" placeholder="Фамилия Имя Отчество">
     <label class="f">ИИН <span class="req">*</span></label>
     <input type="tel" id="iin" inputmode="numeric" maxlength="12" placeholder="12 цифр">
-    <div class="hint">Если заполните анкету повторно — данные обновятся, а заявка будет подана заново.</div>
+    <div class="hint">Если подадите заявку повторно — данные обновятся.</div>
     <label class="f">Дата рождения</label>
     <input type="date" id="birthDate">
     <label class="f">Телефон <span class="req">*</span></label>
@@ -136,7 +136,7 @@ input:focus, select:focus { outline:none; border-color:var(--navy2); }
     </label>
   </div>
 
-  <button class="btn" id="sendBtn" onclick="submitForm()">Отправить анкету</button>
+  <button class="btn" id="sendBtn" onclick="submitForm()">Отправить заявку</button>
   <div class="msg" id="msg"></div>
   <div style="height:30px"></div>
 </div>
@@ -201,7 +201,7 @@ async function onPhoto(e) {
     photoBase64 = r.base64;
     document.getElementById("photoPrev").innerHTML = `<img src="${r.dataUrl}" alt="">`;
     st.style.color = "var(--green)";
-    st.textContent = "✓ Фото готово, отправится вместе с анкетой";
+    st.textContent = "✓ Фото готово, отправится вместе с заявкой";
   } catch (err) {
     photoBase64 = "";
     st.style.color = "var(--red)";
@@ -279,7 +279,7 @@ async function submitForm() {
     showErr(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Отправить анкету";
+    btn.textContent = "Отправить заявку";
   }
 }
 
