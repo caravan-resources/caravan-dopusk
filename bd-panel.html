@@ -1827,11 +1827,17 @@ function renderCertPreview() {
 }
 
 // Факсимиле: только если включено и инструктор удостоверения = инструктор по умолчанию
-function certSigOn() { return localStorage.getItem("bd_cert_sig") === "1"; }
+// По умолчанию включено, если подпись загружена; выключенное состояние запоминается в этом браузере
+function certSigOn() { return localStorage.getItem("bd_cert_sig") !== "0"; }
+// Сравнение инструктора: фамилия + первая буква имени («Тұржанов М.Б.» = «Тұржанов Медет Берікұлы»)
+function instrKey(fio) {
+  const p = String(fio || "").toLowerCase().replace(/ё/g, "е").replace(/\./g, ". ").trim().split(/\s+/);
+  return (p[0] || "") + " " + (p[1] || "").charAt(0);
+}
 function certSigFor(t) {
   const s = DATA.settings || {};
   if (!certSigOn() || !s.signature) return "";
-  if (s.instructorName && t.instructor && shortFio(t.instructor) !== shortFio(s.instructorName)) return "";
+  if (s.instructorName && t.instructor && instrKey(t.instructor) !== instrKey(s.instructorName)) return "";
   return s.signature;
 }
 function renderCertSigCtl() {
