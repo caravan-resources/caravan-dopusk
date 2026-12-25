@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Осмотры техники — Caravan Resources</title>
-<!-- SheetJS — только для выгрузки таблицы «Кто проводит осмотры» в .xlsx. -->
+<!-- SheetJS — только для выгрузок в .xlsx («Кто проводит осмотры», чек-лист за день, «Пробег и моточасы»). -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root {
@@ -117,7 +117,8 @@ body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans
       <span style="font-size:11px;color:var(--gray)">Одна дата — техника, работавшая в этот день. «Сейчас» — техника на линии в данный момент</span>
     </div>
     <div class="panel">
-      <div class="panel-title">Пробег и моточасы по чек-листам — <span id="titleSiteMeters"></span></div>
+      <div class="panel-title"><span>Пробег и моточасы по чек-листам — <span id="titleSiteMeters"></span></span>
+        <button class="btn-ghost" id="metersXlsBtn" onclick="downloadMetersExcel()" disabled>📥 Excel</button></div>
       <div id="metersSummary" style="font-size:12px;color:var(--gray);margin-bottom:10px"></div>
       <div id="metersBody" style="overflow-x:auto"></div>
       <p style="font-size:11px;color:var(--gray);margin-top:12px">
@@ -952,6 +953,7 @@ const METERS_LINE_MS = 12 * 3600000;
 const METERS_BACK_DAYS = 30;
 const DAY_MS = 86400000;
 let METERS_TYPE = "", METERS_SCOPE = "line", METERS_OPEN = false;
+let METERS_VIEW = null;   // то, что сейчас в таблице на экране, — для выгрузки в Excel
 // from/to — выбранные даты "ГГГГ-ММ-ДД" (null — «сейчас»); at — когда загружены показания; log — журнал статусов
 const METERS = { from: null, to: null, stats: null, at: 0, log: null, busy: false, failed: false, seq: 0 };
 
@@ -1078,6 +1080,9 @@ function renderMeters() {
     return `<option value="${dayEsc(k)}"${k === METERS_TYPE ? " selected" : ""}>${dayEsc(types[k])} (${n})</option>`;
   }).join("");
 
+  METERS_VIEW = null;
+  const xlsBtn = document.getElementById("metersXlsBtn");
+  xlsBtn.disabled = true;
   const summary = document.getElementById("metersSummary");
   const ruDay = s => String(s || "").split("-").reverse().join(".");
   const periodLbl = !METERS.from ? "Сейчас"
@@ -1132,6 +1137,8 @@ function renderMeters() {
   if (METERS.busy) parts.push("проверяю отметки о ремонте…");
   else if (METERS.log && !METERS.log.ok) parts.push("отметки о ремонте и резерве не загрузились");
   summary.textContent = parts.join(" · ");
+  METERS_VIEW = { list, byId, state, summary: summary.textContent };
+  xlsBtn.disabled = !list.length || METERS.busy;   // ждём отметки о ремонте, чтобы файл совпал с экраном
 
   body.innerHTML = list.length
     ? `<table style="width:100%;border-collapse:collapse;font-size:13px">
@@ -1141,6 +1148,41 @@ function renderMeters() {
           <th style="padding:8px 10px">Последний осмотр</th>
         </tr></thead><tbody>${rows}</tbody></table>`
     : `<div class="empty">${METERS_SCOPE === "all" ? "Техники этого типа на участке нет" : "Техники на линии нет: осмотров за это время не было"}</div>`;
+}
+
+// Выгрузка в .xlsx ровно того, что отобрано на экране: участок, тип, даты, «на линии» / вся техника.
+// Пробег и часы пишем числами, чтобы в Excel по ним можно было считать.
+function downloadMetersExcel() {
+  if (typeof XLSX === "undefined") {
+    alert("Библиотека Excel не загрузилась (нужен интернет) — попробуйте ещё раз.");
+    return;
+  }
+  const V = METERS_VIEW;
+  if (!V || !V.list.length) { alert("Нет данных для выгрузки."); return; }
+  const dt = iso => iso ? fmtRecordDateTime(iso) : "";
+  const head = ["Участок", "Бортовой №", "Модель", "Тип", "Пробег, км", "Пробег внесён", "Моточасы, ч", "Моточасы внесены", "Последний осмотр", "Отметка", "Примечание"];
+  const aoa = [[`Пробег и моточасы, ${CURRENT_SITE}`], [V.summary], [], head];
+  V.list.forEach(e => {
+    const id = String(e.equipmentId), r = V.byId[id] || {}, off = V.state[id].off;
+    const notes = [];
+    if (!r.lastDate) notes.push(`нет осмотров за ${METERS_BACK_DAYS} дней`);
+    if (r.odoKm != null && r.odoDate < r.lastDate) notes.push("пробег при последнем осмотре не внесли");
+    if (r.mhHours != null && r.mhDate < r.lastDate) notes.push("моточасы при последнем осмотре не внесли");
+    if (metersTypeKey(e.type) === "самосвал" && r.odoKm > ODO_SUSPECT_KM) notes.push("проверить пробег: похоже на ошибку ввода");
+    aoa.push([CURRENT_SITE, id, e.model || "", e.type || "",
+      r.odoKm != null ? Number(r.odoKm) : "", dt(r.odoDate),
+      r.mhHours != null ? Number(r.mhHours) : "", dt(r.mhDate),
+      dt(r.lastDate), off ? `${off.es} с ${dt(new Date(off.t).toISOString())}` : "", notes.join("; ")]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [10, 12, 24, 20, 12, 17, 13, 17, 17, 26, 44].map(wch => ({ wch }));
+  ws["!autofilter"] = { ref: `A4:K${aoa.length}` };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Пробег и моточасы");
+  const p = n => String(n).padStart(2, "0"), at = new Date(METERS.at);
+  const period = !METERS.from ? `${todayIsoLocal()}_${p(at.getHours())}-${p(at.getMinutes())}`
+    : METERS.from === METERS.to ? METERS.from : `${METERS.from}_${METERS.to}`;
+  XLSX.writeFile(wb, `Пробег_и_моточасы_${CURRENT_SITE}_${period}.xlsx`);
 }
 
 // ══ ТОПЛИВО ══
