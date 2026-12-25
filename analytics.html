@@ -99,7 +99,13 @@ body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans
       <span style="font-size:13px;color:var(--gray);font-weight:600;margin-left:12px">Тип техники:</span>
       <select id="metersType" onchange="setMetersType(this.value)"
         style="font-size:13px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;background:#fff;color:var(--navy)"></select>
-      <button class="btn-ghost" style="margin-left:auto;padding:6px 12px;font-size:12px" onclick="loadAll()">Обновить</button>
+      <span style="font-size:13px;color:var(--gray);font-weight:600;margin-left:12px">Показать:</span>
+      <select id="metersScope" onchange="setMetersScope(this.value)"
+        style="font-size:13px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;background:#fff;color:var(--navy)">
+        <option value="line">Только на линии</option>
+        <option value="all">Всю технику</option>
+      </select>
+      <button class="btn-ghost" style="margin-left:auto;padding:6px 12px;font-size:12px" onclick="loadMeters(true)">Обновить</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
       <span style="font-size:13px;color:var(--gray);font-weight:600">Дата или период:</span>
@@ -107,16 +113,18 @@ body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans
       <span style="font-size:12px;color:var(--gray)">—</span>
       <input type="date" id="statToM" style="font-size:13px;padding:7px 9px;border:1.5px solid var(--border);border-radius:8px">
       <button class="btn-ghost" style="padding:7px 14px;font-size:13px" onclick="applyMetersPeriod()">Применить</button>
-      <button class="btn-ghost" style="padding:7px 14px;font-size:13px" onclick="resetStatPeriod()">Сброс (30 дней)</button>
-      <span style="font-size:11px;color:var(--gray)">Одна дата — показания за этот день</span>
+      <button class="btn-ghost" style="padding:7px 14px;font-size:13px" onclick="resetMetersPeriod()">Сейчас</button>
+      <span style="font-size:11px;color:var(--gray)">Одна дата — техника, работавшая в этот день. «Сейчас» — техника на линии в данный момент</span>
     </div>
     <div class="panel">
       <div class="panel-title">Пробег и моточасы по чек-листам — <span id="titleSiteMeters"></span></div>
       <div id="metersSummary" style="font-size:12px;color:var(--gray);margin-bottom:10px"></div>
       <div id="metersBody" style="overflow-x:auto"></div>
       <p style="font-size:11px;color:var(--gray);margin-top:12px">
-        Берётся последнее значение, внесённое в чек-листе за выбранные даты (по умолчанию — последние 30 дней). Период общий с вкладкой «Обзор осмотров».
-        Под значением — дата и время осмотра. У легковых машин и автобусов в поле «Моточасы» обычно вносят пробег.
+        «На линии» сейчас — техника с осмотром не старше 12 часов, если после него не отметили «Ремонт» или «Резерв».
+        За выбранную дату — техника, которую в эти дни осматривали. Показания — последние внесённые в чек-лист на конец выбранной даты,
+        под значением стоит, когда их внесли. Если при последнем осмотре показание не внесли, это отмечено.
+        У легковых машин и автобусов в поле «Моточасы» обычно вносят пробег.
       </p>
     </div>
   </div>
@@ -290,7 +298,9 @@ async function fetchWithRetry(url, timeoutMs, attempts) {
   throw lastErr;
 }
 
+let LOAD_ALL_BUSY = false;
 async function loadAll() {
+  LOAD_ALL_BUSY = true;
   const banner = document.getElementById("loadErrorBanner");
   if (banner) banner.style.display = "none";
   // Топливо здесь не грузим: механику по выпуску нужны только осмотры
@@ -319,9 +329,11 @@ async function loadAll() {
 
   // Честно показываем сбой, а не делаем вид, что данных просто нет
   if (banner) banner.style.display = failed ? "block" : "none";
-  const bannerM = document.getElementById("loadErrorBannerMeters");
-  if (bannerM) bannerM.style.display = failed ? "block" : "none";
+  // Вкладка «Пробег и моточасы»: её данные за 30 дней те же, второй раз не запрашиваем
+  if (!STAT_FROM && !METERS.from && DATA.checklistStats) { METERS.stats = DATA.checklistStats; METERS.log = null; METERS.at = Date.now(); }
+  LOAD_ALL_BUSY = false;
   renderAll();
+  if (METERS_OPEN) loadMeters(false);
 }
 
 // ── Выбор произвольного периода дат для всей страницы ──
@@ -339,30 +351,13 @@ function applyStatPeriod() {
   toDate.setDate(toDate.getDate() + 1);
   STAT_FROM = fromVal + "T00:00:00";
   STAT_TO = toDate.toISOString();
-  // Те же даты на вкладке «Пробег и моточасы»
-  document.getElementById("statFromM").value = fromVal;
-  document.getElementById("statToM").value = toVal;
   loadAll();
-}
-
-// Период на вкладке «Пробег и моточасы»: одна дата = один день; две даты = диапазон.
-// Использует тот же серверный запрос, что и вкладка «Обзор осмотров».
-function applyMetersPeriod() {
-  let f = document.getElementById("statFromM").value, t = document.getElementById("statToM").value;
-  if (!f && !t) { alert("Укажите дату или период."); return; }
-  if (!f) f = t;
-  if (!t) t = f;
-  document.getElementById("statFrom").value = f;
-  document.getElementById("statTo").value = t;
-  applyStatPeriod();
 }
 
 function resetStatPeriod() {
   STAT_FROM = null; STAT_TO = null;
   document.getElementById("statFrom").value = "";
   document.getElementById("statTo").value = "";
-  document.getElementById("statFromM").value = "";
-  document.getElementById("statToM").value = "";
   loadAll();
 }
 
@@ -948,22 +943,126 @@ function downloadDayChecklistExcel() {
   XLSX.writeFile(wb, `Чеклист_${D.equipmentId}_${D.date}.xlsx`);
 }
 
-// ══ ПРОБЕГ И МОТОЧАСЫ ПО ЧЕК-ЛИСТАМ (вкладка, 08.11.2026) ══
-// Последние значения из чек-листа по каждой единице техники выбранного участка с фильтром по типу.
-// Значения считает сервер (getChecklistStats: odoKm/odoDate, mhHours/mhDate); техника без осмотров
-// с этими полями за период показывается с прочерком.
-let METERS_TYPE = "";
+// ══ ПРОБЕГ И МОТОЧАСЫ ПО ЧЕК-ЛИСТАМ (вкладка, 08.11.2026; техника на линии по датам — 25.12.2026) ══
+// Значения считает сервер (getChecklistStats: odoKm/odoDate, mhHours/mhDate, lastDate). Запрашиваем окно
+// на 30 дней раньше выбранной даты: так видны последние известные показания, даже если в сам день их не внесли.
+// «На линии» сейчас: осмотр не старше 12 ч (то же правило, что в master.html) и после него нет отметки
+// «Ремонт»/«Резерв» в журнале статусов. За выбранные даты: осмотр был в эти дни, отметка только показывается.
+const METERS_LINE_MS = 12 * 3600000;
+const METERS_BACK_DAYS = 30;
+const DAY_MS = 86400000;
+let METERS_TYPE = "", METERS_SCOPE = "line", METERS_OPEN = false;
+// from/to — выбранные даты "ГГГГ-ММ-ДД" (null — «сейчас»); at — когда загружены показания; log — журнал статусов
+const METERS = { from: null, to: null, stats: null, at: 0, log: null, busy: false, failed: false, seq: 0 };
+
 function metersTypeKey(t) { return String(t || "").trim().toLowerCase(); }
 function setMetersType(v) { METERS_TYPE = v; renderMeters(); }
+function setMetersScope(v) { METERS_SCOPE = v; renderMeters(); }
+function metersDayMs(day) { return new Date(day + "T00:00:00+05:00").getTime(); }   // начало суток по Алматы
+
+function applyMetersPeriod() {
+  let f = document.getElementById("statFromM").value, t = document.getElementById("statToM").value;
+  if (!f && !t) { alert("Укажите дату или период."); return; }
+  if (!f) f = t;
+  if (!t) t = f;
+  if (f > t) { alert("Дата «с» позже даты «по» — проверьте период."); return; }
+  METERS.from = f; METERS.to = t;
+  loadMeters(true);
+}
+
+function resetMetersPeriod() {
+  document.getElementById("statFromM").value = "";
+  document.getElementById("statToM").value = "";
+  METERS.from = METERS.to = null;
+  loadMeters(true);
+}
+
+// force — запросить показания заново; иначе догружаем только недостающее
+async function loadMeters(force) {
+  if (!force && (METERS.busy || (METERS.stats && METERS.log))) return;
+  // Страница ещё грузит те же 30 дней: loadAll сам вызовет нас, второй тяжёлый запрос не нужен
+  if (!force && LOAD_ALL_BUSY && !STAT_FROM && !METERS.from && !METERS.stats) return;
+  const seq = ++METERS.seq;   // ответ на устаревший запрос не должен затереть новый выбор
+  const from = METERS.from, to = METERS.to;
+  if (force) { METERS.stats = null; METERS.log = null; }
+  METERS.busy = true; METERS.failed = false;
+  renderMeters();
+
+  if (!METERS.stats) {
+    const q = from
+      ? `from=${encodeURIComponent(new Date(metersDayMs(from) - METERS_BACK_DAYS * DAY_MS).toISOString())}`
+        + `&to=${encodeURIComponent(new Date(metersDayMs(to) + DAY_MS).toISOString())}`
+      : `days=${METERS_BACK_DAYS}`;
+    try {
+      const v = await fetchWithRetry(`${CFG.SHEET_URL}?action=getChecklistStats&${q}`, 90000, 3);
+      if (seq !== METERS.seq) return;
+      if (!v || !v.ok) throw new Error("сервер не отдал показания");
+      METERS.stats = v; METERS.at = Date.now();
+    } catch (e) {
+      if (seq !== METERS.seq) return;
+      METERS.failed = true;
+      console.error("Показания:", e);
+    }
+    renderMeters();
+  }
+
+  if (!METERS.failed && !METERS.log) {
+    // Журнал начинаем на неделю раньше, чтобы отличить смену статуса от повторного снимка
+    const start = from ? metersDayMs(from) : Date.now();
+    const days = Math.min(200, Math.ceil((Date.now() - start) / DAY_MS) + 7);
+    let log = [];
+    try {
+      const v = await fetchWithRetry(`${CFG.SHEET_URL}?action=getEquipmentStatusLog&days=${days}`, 60000, 2);
+      if (Array.isArray(v)) { log = v; log.ok = true; }
+    } catch (e) { console.error("Журнал статусов:", e); }
+    if (seq !== METERS.seq) return;
+    METERS.log = log;
+  }
+  METERS.busy = false;
+  renderMeters();
+}
+
+// Последняя смена статуса каждой машины до момента endMs. Журнал пишет снимок при любой правке наряда,
+// поэтому повтор того же статуса в том же слоте (техника + смена + вахта) сменой не считаем.
+function metersLastStatus(log, endMs) {
+  const slot = {}, last = {};
+  (log || []).forEach(x => {   // сервер отдаёт по возрастанию времени
+    const t = new Date(x.t).getTime();
+    if (isNaN(t) || t >= endMs) return;
+    const k = `${x.e}|${x.sm}|${x.v}`;
+    if (slot[k] === x.es) return;
+    slot[k] = x.es;
+    last[x.e] = { t, es: x.es };
+  });
+  return last;
+}
+
+// Состояние единицы техники: line — на линии; off — отметка «Ремонт»/«Резерв» после последнего осмотра
+function metersState(r, status, fromMs, nowMs) {
+  const lastMs = r && r.lastDate ? new Date(r.lastDate).getTime() : NaN;
+  if (isNaN(lastMs)) return { line: false, off: null, recent: false };
+  const off = status && (status.es === "Ремонт" || status.es === "Резерв") && status.t >= lastMs ? status : null;
+  const recent = fromMs == null ? nowMs - lastMs <= METERS_LINE_MS : lastMs >= fromMs;
+  return { line: recent && !(fromMs == null && off), off, recent };
+}
 
 function renderMeters() {
   const body = document.getElementById("metersBody");
   const sel = document.getElementById("metersType");
   if (!body || !sel) return;
+  const banner = document.getElementById("loadErrorBannerMeters");
+  if (banner) banner.style.display = METERS.failed || !(DATA.equipment || []).length && !METERS.busy && METERS.stats ? "block" : "none";
   const eqs = siteEquipment();
-  const st = chkStats();
+  const st = METERS.stats && METERS.stats.sites && METERS.stats.sites[CURRENT_SITE];
   const byId = {};
   if (st) (st.byEquipment || []).forEach(r => { byId[String(r.equipmentId)] = r; });
+
+  const nowMs = Date.now();
+  const fromMs = METERS.from ? metersDayMs(METERS.from) : null;
+  const status = metersLastStatus(METERS.log, METERS.to ? metersDayMs(METERS.to) + DAY_MS : Infinity);
+  const state = {};
+  eqs.forEach(e => { const id = String(e.equipmentId); state[id] = metersState(byId[id], status[id], fromMs, nowMs); });
+  const inScope = eqs.filter(e => METERS_SCOPE === "all" || state[String(e.equipmentId)].line);
 
   // Типы техники участка (регистр не различаем: «Каток» и «каток» — один тип)
   const types = {};
@@ -973,59 +1072,75 @@ function renderMeters() {
   });
   const keys = Object.keys(types).sort((a, b) => types[a].localeCompare(types[b], "ru"));
   if (METERS_TYPE && !types[METERS_TYPE]) METERS_TYPE = "";
-  sel.innerHTML = `<option value="">Все типы (${eqs.length})</option>` + keys.map(k => {
-    const n = eqs.filter(e => metersTypeKey(e.type) === k).length;
+  const ofType = e => !METERS_TYPE || metersTypeKey(e.type) === METERS_TYPE;
+  sel.innerHTML = `<option value="">Все типы (${inScope.length})</option>` + keys.map(k => {
+    const n = inScope.filter(e => metersTypeKey(e.type) === k).length;
     return `<option value="${dayEsc(k)}"${k === METERS_TYPE ? " selected" : ""}>${dayEsc(types[k])} (${n})</option>`;
   }).join("");
 
-  const list = eqs.filter(e => !METERS_TYPE || metersTypeKey(e.type) === METERS_TYPE)
+  const summary = document.getElementById("metersSummary");
+  const ruDay = s => String(s || "").split("-").reverse().join(".");
+  const periodLbl = !METERS.from ? "Сейчас"
+    : METERS.from === METERS.to ? `Дата: ${ruDay(METERS.from)}`
+    : `Период: ${ruDay(METERS.from)} — ${ruDay(METERS.to)}`;
+  if (!METERS.stats) {
+    summary.textContent = periodLbl;
+    body.innerHTML = `<div class="empty">${METERS.failed ? "Показания не загрузились" : "Загружаю показания…"}</div>`;
+    return;
+  }
+
+  const list = inScope.filter(ofType)
     .sort((a, b) => String(a.equipmentId).localeCompare(String(b.equipmentId), "ru", { numeric: true }));
 
-  const shortDT = iso => {
-    const d = parseRecordDate(iso);
-    if (!d) return "";
-    const p = n => String(n).padStart(2, "0");
-    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  };
-  const cell = (v, iso, dec, suspect) => {
+  const small = (text, color) => `<div style="font-size:11px;color:${color || "var(--gray)"}">${text}</div>`;
+  const cell = (v, iso, dec, suspect, lastIso) => {
     if (v == null) return `<span style="color:var(--gray)">—</span>`;
-    const color = suspect ? "var(--red)" : "var(--navy)";
-    return `<div style="font-weight:700;color:${color}">${Number(v).toLocaleString("ru-RU", { maximumFractionDigits: dec })}</div>`
-      + `<div style="font-size:11px;color:var(--gray)">${shortDT(iso)}</div>`
-      + (suspect ? `<div style="font-size:11px;color:var(--red);font-weight:700">проверить: похоже на ошибку ввода</div>` : "");
+    const old = lastIso && new Date(iso) < new Date(lastIso);
+    return `<div style="font-weight:700;color:${suspect ? "var(--red)" : "var(--navy)"}">${Number(v).toLocaleString("ru-RU", { maximumFractionDigits: dec })}</div>`
+      + small(fmtRecordDateTime(iso))
+      + (old ? small("при последнем осмотре не внесли", "var(--yellow)") : "")
+      + (suspect ? small("<b>проверить: похоже на ошибку ввода</b>", "var(--red)") : "");
   };
 
   let withOdo = 0, withMh = 0;
   const rows = list.map(e => {
-    const r = byId[String(e.equipmentId)] || {};
+    const id = String(e.equipmentId), r = byId[id] || {}, s = state[id];
     if (r.odoKm != null) withOdo++;
     if (r.mhHours != null) withMh++;
     const isDump = metersTypeKey(e.type) === "самосвал";
+    const insp = (r.lastDate ? fmtRecordDateTime(r.lastDate) : `<span style="color:var(--gray)">нет осмотров за ${METERS_BACK_DAYS} дней</span>`)
+      + (s.off ? small(`<b>${dayEsc(s.off.es)}</b> с ${fmtRecordDateTime(new Date(s.off.t).toISOString())}`, "var(--red)") : "");
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px 10px;font-weight:700;color:var(--navy);white-space:nowrap">${dayEsc(e.equipmentId)}</td>
       <td style="padding:8px 10px">${dayEsc(e.model || "—")}</td>
       <td style="padding:8px 10px">${dayEsc(e.type || "—")}</td>
-      <td style="padding:8px 10px;text-align:right">${cell(r.odoKm, r.odoDate, 0, isDump && r.odoKm != null && r.odoKm > ODO_SUSPECT_KM)}</td>
-      <td style="padding:8px 10px;text-align:right">${cell(r.mhHours, r.mhDate, 1, false)}</td>
+      <td style="padding:8px 10px;text-align:right">${cell(r.odoKm, r.odoDate, 0, isDump && r.odoKm != null && r.odoKm > ODO_SUSPECT_KM, r.lastDate)}</td>
+      <td style="padding:8px 10px;text-align:right">${cell(r.mhHours, r.mhDate, 1, false, r.lastDate)}</td>
+      <td style="padding:8px 10px">${insp}</td>
     </tr>`;
   }).join("");
 
-  // Подпись периода: выбранные даты или значение по умолчанию
-  const ruDay = s => String(s || "").split("-").reverse().join(".");
-  const fv = (document.getElementById("statFrom") || {}).value, tv = (document.getElementById("statTo") || {}).value;
-  const periodLbl = (STAT_FROM && fv && tv)
-    ? (fv === tv ? `Дата: ${ruDay(fv)}` : `Период: ${ruDay(fv)} — ${ruDay(tv)}`)
-    : "Период: последние 30 дней";
-  document.getElementById("metersSummary").textContent = list.length
-    ? `${periodLbl} · показано ${list.length} из ${eqs.length} ед. техники · с пробегом: ${withOdo} · с моточасами: ${withMh}`
-    : periodLbl;
+  const hhmm = new Date(METERS.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const parts = [periodLbl,
+    METERS_SCOPE === "all" ? `показано ${list.length} из ${eqs.length} ед. техники` : `на линии: ${list.length} из ${eqs.filter(ofType).length} ед. техники`,
+    `с пробегом: ${withOdo}`, `с моточасами: ${withMh}`, `данные на ${hhmm}`];
+  // Машины с недавним осмотром, которые затем отметили в ремонт или резерв, не теряем молча
+  if (!METERS.from && METERS_SCOPE === "line") {
+    const gone = eqs.filter(e => ofType(e) && state[String(e.equipmentId)].recent && state[String(e.equipmentId)].off);
+    if (gone.length) parts.push("не показаны: " + gone.map(e => `${e.equipmentId} (${state[String(e.equipmentId)].off.es.toLowerCase()})`).join(", "));
+  }
+  if (METERS.busy) parts.push("проверяю отметки о ремонте…");
+  else if (METERS.log && !METERS.log.ok) parts.push("отметки о ремонте и резерве не загрузились");
+  summary.textContent = parts.join(" · ");
+
   body.innerHTML = list.length
     ? `<table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="text-align:left;color:var(--gray);font-size:12px;border-bottom:2px solid var(--border)">
           <th style="padding:8px 10px">Бортовой №</th><th style="padding:8px 10px">Модель</th><th style="padding:8px 10px">Тип</th>
           <th style="padding:8px 10px;text-align:right">Пробег, км</th><th style="padding:8px 10px;text-align:right">Моточасы, ч</th>
+          <th style="padding:8px 10px">Последний осмотр</th>
         </tr></thead><tbody>${rows}</tbody></table>`
-    : `<div class="empty">Техники этого типа на участке нет</div>`;
+    : `<div class="empty">${METERS_SCOPE === "all" ? "Техники этого типа на участке нет" : "Техники на линии нет: осмотров за это время не было"}</div>`;
 }
 
 // ══ ТОПЛИВО ══
@@ -1039,7 +1154,8 @@ function showTab(name) {
   document.getElementById("tabBtnOverview").classList.toggle("on", !hist && !meters);
   document.getElementById("tabBtnMeters").classList.toggle("on", meters);
   document.getElementById("tabBtnHist").classList.toggle("on", hist);
-  if (meters) renderMeters();
+  METERS_OPEN = meters;
+  if (meters) { renderMeters(); loadMeters(false); }
   const f = document.getElementById("histFrame");
   // Страницу истории грузим только при первом открытии вкладки
   if (hist && !f.getAttribute("src")) f.src = "equipment-history.html?embed=1";
