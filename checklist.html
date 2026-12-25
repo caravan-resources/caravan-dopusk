@@ -969,8 +969,12 @@ async function submitChecklist() {
     if (/Буров/i.test(equipment.type || "")) { try { localStorage.setItem("bvr.lastEmp", JSON.stringify({ id: selected.id, name: selected.name })); } catch(e) {} }
     // GPS-трекер смены — только после осмотра (не после заправки), запускаем
     // независимо от статуса техники ниже, best-effort, ничего не блокирует.
-    startShiftGpsTracker(equipment.equipmentId);
-    localStorage.setItem("operbaza_current_shift_equipment", equipment.equipmentId);
+    // «Текущая смена» нужна только трекеру: её снимает кнопка «Закончить смену», а без трекера
+    // этой кнопки нет, и приложение всегда открывало бы одну и ту же машину.
+    if (gpsOn()) {
+      startShiftGpsTracker(equipment.equipmentId);
+      localStorage.setItem("operbaza_current_shift_equipment", equipment.equipmentId);
+    }
     // Статус техники "В работе" — фоном, не блокируя экран успеха. Если связи не было, статус
     // поставится при отправке из очереди (если с осмотра прошло не больше 30 минут).
     if (!q) setEquipmentStatusCall("В работе").catch(() => {});
@@ -1003,6 +1007,18 @@ let gpsSavedAt = 0;
 let gpsSendTimer = null;
 let gpsNextSendAt = null;
 
+// Выключатель записи — GPS_TRACKING_ON в outbox.js. Из памяти телефона может подставиться
+// прежний outbox.js без выключателя: тогда запись тоже считается остановленной.
+function gpsOn() { return OB.gpsOn === true; }
+
+// Запись остановлена: снимаем начатые смены трекера и накопленные на телефоне точки.
+function gpsClearPhone() {
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith("shift_gps_")).forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem("operbaza_current_shift_equipment");
+  } catch (e) { /* память браузера недоступна */ }
+}
+
 function gpsKey(suffix) { return `shift_gps_${suffix}_${equipment.equipmentId}`; }
 
 async function gpsRequestWakeLock() {
@@ -1015,7 +1031,7 @@ async function gpsRequestWakeLock() {
 }
 
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && localStorage.getItem(gpsKey("active")) === "1") {
+  if (document.visibilityState === "visible" && equipment && localStorage.getItem(gpsKey("active")) === "1") {
     await gpsRequestWakeLock();
   }
 });
@@ -1081,6 +1097,7 @@ window.addEventListener("pagehide", gpsSaveState);
 let gpsNativeWatcherId = null;
 
 function startShiftGpsTracker(equipmentId) {
+  if (!gpsOn()) return;
   localStorage.setItem(gpsKey("active"), "1");
   if (!gpsComp) gpsLoadState();
   gpsComp.startT = null;   // после каждого запуска слежения первые 15 с — прогрев приёмника
@@ -1220,6 +1237,7 @@ async function gpsSendBatch(final) {
 // проверяем сразу после того, как определили технику (equipment уже
 // известен на этом этапе init()).
 function gpsResumeIfActive() {
+  if (!gpsOn()) { gpsClearPhone(); return; }
   if (equipment && localStorage.getItem(gpsKey("active")) === "1") {
     startShiftGpsTracker(equipment.equipmentId);
   }

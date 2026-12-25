@@ -3,6 +3,12 @@
    на сервер, как только появится связь. Повторная отправка безопасна: у каждой записи есть
    clientId, сервер второй раз её не запишет.
    item = { id, createdAt, body, label, after } — body это то, что уходит на сервер как есть. */
+
+// Запись GPS-трека смены: true — включена, false — остановлена. Единственный выключатель на сайте.
+// Остановлена 25.12.2026 по решению мастера, инструмент исправен. Чтобы включить снова, поставить true
+// здесь и в GPS_RECORDING (Код.gs, нужна новая версия развёртывания).
+const GPS_TRACKING_ON = false;
+
 (function (g) {
   const DB = "operbaza-outbox", STORE = "items";
 
@@ -26,6 +32,7 @@
   }
 
   const OB = {
+    gpsOn: GPS_TRACKING_ON,
     add: item => run("readwrite", s => s.put(item)),
     all: () => run("readonly", s => s.getAll()).then(a => (a || []).sort((x, y) => x.createdAt - y.createdAt)),
     remove: id => run("readwrite", s => s.delete(id)),
@@ -35,6 +42,8 @@
       const items = await OB.all();
       let sent = 0, rejected = 0;
       for (const it of items) {
+        // Запись GPS остановлена: неотправленные пакеты трека снимаются с очереди, на сервер не уходят.
+        if (it.gps && !OB.gpsOn) { await OB.remove(it.id); continue; }
         let r;
         try { r = await post(it.body); }
         catch (e) { return { sent: sent, left: items.length - sent, offline: true, rejected: rejected }; }
