@@ -472,6 +472,10 @@ function almatyNow() {
   return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute };
 }
 
+// Прежние бортовые номера: наклейка с QR-кодом на машине остаётся старой, а номер в реестре исправлен.
+// Каток 607 был заведён кириллицей («СС»), теперь номер латиницей, как у остальных катков.
+const OLD_EQ_IDS = { "\u0421\u0421607": "CC607" };
+
 async function init() {
   const params = new URLSearchParams(location.search);
   const equipmentId = params.get("eq");
@@ -491,7 +495,8 @@ async function init() {
     ]);
     if (OFFLINE_DATA) document.getElementById("offlineNote").style.display = "block";
 
-    equipment = (eqRes||[]).find(e => String(e.equipmentId) === String(equipmentId));
+    const findEq = id => (eqRes||[]).find(e => String(e.equipmentId) === String(id));
+    equipment = findEq(equipmentId) || (OLD_EQ_IDS[equipmentId] && findEq(OLD_EQ_IDS[equipmentId]));
     if (!equipment) {
       showError("Техника не найдена", `Единица «${equipmentId}» не зарегистрирована в системе. Обратитесь к инструктору.`);
       return;
