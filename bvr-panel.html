@@ -665,6 +665,16 @@ async function blkPost(body) { const r = await fetch(CFG.SHEET_URL, { method: "P
 function blkArchived(b) { return b.status === "closed"; }
 function blkFirstActive() { return (BLK.list.find(b => !blkArchived(b)) || {}).block || ""; }
 async function blkFetchPlan(block) { return fetch(CFG.SHEET_URL + "?action=getDrillPlan&block=" + encodeURIComponent(block)).then(r => r.json()); }
+// Полностью пробуренные блоки (правило — BP.autoArchive). Не вышло сейчас — повторится при следующей загрузке.
+async function blkAutoArchive() {
+  const moved = [];
+  for (const b of BLK.list) {
+    if (blkArchived(b) || !BP.autoArchive(BLK.plans[b.block], todayIso())) continue;
+    try { const r = await blkPost({ action: "setDrillBlockStatus", block: b.block, status: "closed" }); if (r.ok) { b.status = "closed"; moved.push(b.block); } } catch (e) {}
+  }
+  if (moved.indexOf(blkSel) >= 0) blkSel = "";
+  return moved;
+}
 async function loadBlocks() {
   if (blkLoading) return; blkLoading = true;
   try {
@@ -677,8 +687,9 @@ async function loadBlocks() {
       if (res && res.ok) plans[b.block] = res;
     }));
     BLK = { list: list, plans: plans };
+    const moved = await blkAutoArchive();
     if (!blkSel || !plans[blkSel]) blkSel = blkFirstActive();
-    msg("");
+    msg(moved.length ? "Полностью пробурены и перенесены в архив: " + moved.join(", ") + "." : "");
   } catch (e) {
     BLK = BLK || { list: [], plans: {} };
     msg("Не удалось загрузить блоки: " + e.message + ". Если это первый запуск — проверьте, что новая версия бэкенда (проект блока) развёрнута.", "err");
@@ -694,7 +705,7 @@ function renderBlocks() {
       '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><div><div class="note" style="margin:0 0 3px">CSV (скважины проекта)</div><input type="file" id="bkCsv" accept=".csv,text/csv"></div>' +
       '<div><div class="note" style="margin:0 0 3px">PDF (схема блока), необязательно</div><input type="file" id="bkPdf" accept=".pdf,application/pdf"></div>' +
       '<div><div class="note" style="margin:0 0 3px">Дата проекта</div><input type="date" id="bkDate"></div></div><div id="bkPrev"></div></div>' +
-      '<div class="card"><h3>Блоки в работе</h3><div class="note">Взорванные блоки буровик убирает в архив из своей формы. Здесь это делает кнопка «Убрать в архив» в карточке блока. Скважины, метры и PDF сохраняются.</div><div id="bkList"></div></div>' +
+      '<div class="card"><h3>Блоки в работе</h3><div class="note">Полностью пробуренный блок уходит в архив сам через 3 суток после последнего бурения. Взорванные блоки буровик убирает из своей формы. Здесь это делает кнопка «Убрать в архив» в карточке блока. Скважины, метры и PDF сохраняются.</div><div id="bkList"></div></div>' +
       '<div class="card"><h3>Архив блоков <span id="bkArchN"></span></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="search" id="bkArchQ" placeholder="Номер блока" aria-label="Поиск в архиве по номеру блока" autocomplete="off"><button class="btn" id="bkArchT"></button></div><div id="bkArch" style="margin-top:10px"></div></div><div id="bkDet"></div>';
     $("bkArchQ").value = blkArchQ;
     $("bkArchQ").oninput = e => { blkArchQ = e.target.value.trim(); renderBlkArch(); };

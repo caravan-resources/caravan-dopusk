@@ -620,6 +620,17 @@ function renderArch() {
   box.querySelectorAll(".chip").forEach(c => c.onclick = () => { archBlk = c.dataset.b; archMsg = null; renderArch(); });
   $("archHide").onclick = () => { archOpen = false; archMsg = null; renderArch(); };
 }
+// Полностью пробуренные блоки уходят в архив сами (правило — BP.autoArchive). Блок, выбранный в смене, не трогаем.
+async function autoArchive(fresh) {
+  if (EDIT_ID || !BP.autoArchive) return;
+  let moved = false;
+  for (const res of fresh) {
+    const b = res.block.block;
+    if (b === archBlk || blocksList().indexOf(b) >= 0 || !BP.autoArchive(res, shiftNow().date)) continue;
+    try { const r = await (await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "setDrillBlockStatus", block: b, status: "closed" }) })).json(); if (r.ok) { dropBlock(b); moved = true; } } catch (e) { /* повторится при следующем открытии */ }
+  }
+  if (moved) renderPlanUI();
+}
 async function archiveBlock() {
   const b = archBlk; if (!b || archBusy) return;
   archBusy = true; archMsg = null; renderArch();
@@ -690,13 +701,15 @@ async function loadPlans() {
     const r = await get(CFG.SHEET_URL + "?action=getDrillBlocks", hasCache ? 7000 : 30000);
     if (Array.isArray(r)) { BLOCKS = r; try { localStorage.setItem(K_BLOCKS, JSON.stringify(r)); } catch (e) {} }
   } catch (e) { /* остаётся кэш */ }
+  const fresh = [];
   await Promise.all(wanted(BLOCKS).map(async b => {
     try {
       const r = await get(CFG.SHEET_URL + "?action=getDrillPlan&block=" + encodeURIComponent(b), PLANS[b] ? 7000 : 30000);
-      if (r && r.ok) { PLANS[b] = r; try { localStorage.setItem(K_PLAN(b), JSON.stringify(r)); } catch (e) {} }
+      if (r && r.ok) { PLANS[b] = r; fresh.push(r); try { localStorage.setItem(K_PLAN(b), JSON.stringify(r)); } catch (e) {} }
     } catch (e) { /* остаётся кэш */ }
   }));
   renderPlanUI();
+  autoArchive(fresh);
 }
 
 // ── проверка и отправка ──

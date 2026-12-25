@@ -215,6 +215,23 @@ var BP = (function () {
     return out + "</svg>";
   }
 
-  return { parsePlanCsv: parsePlanCsv, assignRows: assignRows, rowSummary: rowSummary, statusOf: statusOf, planStats: planStats, planSvg: planSvg, isIncl: isIncl, COLORS: COLORS };
+  // ── автоперенос в архив ──────────────────────────────────────────
+  // Блок уходит в архив, когда пробурена каждая скважина проекта (разрушенная и заменённая
+  // считается пробуренной) и после последнего бурения прошло AUTO_ARCHIVE_DAYS суток: запас на перебуры.
+  // Если запись блока меняли в день последнего бурения или позже (мастер вернул его в работу, заменил
+  // проект или PDF), блок не трогаем, пока на нём снова не начнут бурить: иначе возврат тут же отменялся бы.
+  var AUTO_ARCHIVE_DAYS = 3;
+  function isoDate(v) { var s = String(v || ""), m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(s); return m ? m[3] + "-" + m[2] + "-" + m[1] : s.slice(0, 10); }
+  // res — свежий ответ getDrillPlan (не копия с телефона), today — "ГГГГ-ММ-ДД"
+  function autoArchive(res, today) {
+    var b = res && res.block, holes = (res && res.holes) || [];
+    if (!b || b.status === "closed" || !holes.length) return false;
+    if (!holes.every(function (h) { return h.done || h.replacedBy; })) return false;
+    var last = planStats(res, today).lastDate;
+    if (!last || (Date.parse(today) - Date.parse(last)) / 86400000 < AUTO_ARCHIVE_DAYS) return false;
+    return !b.updatedAt || last > isoDate(b.updatedAt);
+  }
+
+  return { autoArchive: autoArchive, parsePlanCsv: parsePlanCsv, assignRows: assignRows, rowSummary: rowSummary, statusOf: statusOf, planStats: planStats, planSvg: planSvg, isIncl: isIncl, COLORS: COLORS };
 })();
 if (typeof module !== "undefined") module.exports = BP;
