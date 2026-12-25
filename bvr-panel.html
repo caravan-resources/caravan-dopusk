@@ -658,21 +658,26 @@ function renderShifts() {
 // ═════════ Блоки (проект на бурение и статистика по плану) ═════════
 // План блока: CSV со скважинами (+ PDF со схемой) грузит мастер. Факт берётся из смен буровиков по номеру скважины и блока.
 // Логика расчётов и схема — в bvr-plan.js (BP), общая с формой буровика.
-let BLK = null, PRE = null, blkSel = "", blkBusy = false, blkArm = "", blkLoading = false;
+let BLK = null, PRE = null, blkSel = "", blkBusy = false, blkArm = "", blkLoading = false, blkArchOpen = false, blkArchQ = "";
 const STATUS_TXT = { todo: "не пробурена", ok: "пробурена", replaced: "разрушена, заменена" };
 async function blkPost(body) { const r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify(body) }); return r.json(); }
+// Архив = статус "closed": блок взорван или закрыт. Убран из журнала и из выбора в форме буровика, данные остаются в таблице.
+function blkArchived(b) { return b.status === "closed"; }
+function blkFirstActive() { return (BLK.list.find(b => !blkArchived(b)) || {}).block || ""; }
+async function blkFetchPlan(block) { return fetch(CFG.SHEET_URL + "?action=getDrillPlan&block=" + encodeURIComponent(block)).then(r => r.json()); }
 async function loadBlocks() {
   if (blkLoading) return; blkLoading = true;
   try {
     const list = await fetch(CFG.SHEET_URL + "?action=getDrillBlocks").then(r => r.json());
     if (!Array.isArray(list)) throw new Error(list && list.error ? list.error : "ответ сервера не распознан");
     const plans = {};
-    await Promise.all(list.map(async b => {
-      const res = await fetch(CFG.SHEET_URL + "?action=getDrillPlan&block=" + encodeURIComponent(b.block)).then(r => r.json());
+    // Планы архивных блоков не запрашиваем заранее: они подгружаются при открытии блока из архива
+    await Promise.all(list.filter(b => !blkArchived(b) || b.block === blkSel).map(async b => {
+      const res = await blkFetchPlan(b.block);
       if (res && res.ok) plans[b.block] = res;
     }));
     BLK = { list: list, plans: plans };
-    if (!blkSel || !plans[blkSel]) blkSel = (list.filter(b => b.status === "active")[0] || list[0] || {}).block || "";
+    if (!blkSel || !plans[blkSel]) blkSel = blkFirstActive();
     msg("");
   } catch (e) {
     BLK = BLK || { list: [], plans: {} };
@@ -689,13 +694,18 @@ function renderBlocks() {
       '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end"><div><div class="note" style="margin:0 0 3px">CSV (скважины проекта)</div><input type="file" id="bkCsv" accept=".csv,text/csv"></div>' +
       '<div><div class="note" style="margin:0 0 3px">PDF (схема блока), необязательно</div><input type="file" id="bkPdf" accept=".pdf,application/pdf"></div>' +
       '<div><div class="note" style="margin:0 0 3px">Дата проекта</div><input type="date" id="bkDate"></div></div><div id="bkPrev"></div></div>' +
-      '<div class="card"><h3>Блоки</h3><div id="bkList"></div></div><div id="bkDet"></div>';
+      '<div class="card"><h3>Блоки в работе</h3><div class="note">Взорванные блоки буровик убирает в архив из своей формы. Здесь это делает кнопка «Убрать в архив» в карточке блока. Скважины, метры и PDF сохраняются.</div><div id="bkList"></div></div>' +
+      '<div class="card"><h3>Архив блоков <span id="bkArchN"></span></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="search" id="bkArchQ" placeholder="Номер блока" aria-label="Поиск в архиве по номеру блока" autocomplete="off"><button class="btn" id="bkArchT"></button></div><div id="bkArch" style="margin-top:10px"></div></div><div id="bkDet"></div>';
+    $("bkArchQ").value = blkArchQ;
+    $("bkArchQ").oninput = e => { blkArchQ = e.target.value.trim(); renderBlkArch(); };
+    $("bkArchT").onclick = () => { blkArchOpen = !blkArchOpen; renderBlkArch(); };
     $("bkCsv").onchange = e => { if (e.target.files[0]) blkReadCsv(e.target.files[0]); else { PRE = null; renderBlkPrev(); } };
     $("bkPdf").onchange = e => { if (PRE) { PRE.pdf = e.target.files[0] || null; renderBlkPrev(); } };
     $("bkDate").onchange = e => { if (PRE) PRE.date = e.target.value; };
   }
-  renderBlkPrev(); renderBlkList(); renderBlkDet();
+  renderBlkPrev(); renderBlkViews();
 }
+function renderBlkViews() { renderBlkList(); renderBlkArch(); renderBlkDet(); }
 
 function blkReadCsv(file) {
   const fr = new FileReader();
@@ -766,13 +776,70 @@ async function saveBlkPlan() {
 
 function renderBlkList() {
   const box = $("bkList"); if (!box) return;
-  const L = BLK.list;
-  if (!L.length) { box.innerHTML = '<div class="note">Блоков пока нет. Загрузите CSV проекта выше.</div>'; return; }
+  const L = BLK.list.filter(b => !blkArchived(b));
+  if (!L.length) { box.innerHTML = '<div class="note">' + (BLK.list.length ? "Блоков в работе нет, все в архиве." : "Блоков пока нет.") + ' Загрузите CSV проекта выше.</div>'; return; }
   box.innerHTML = '<div class="scroll"><table><tr><th>Блок</th><th>Статус</th><th>Проект от</th><th class="r">Скв. пробурено / план</th><th class="r">Метры по проекту</th><th class="r">Перебур, скв. / м</th><th class="r">Рядов</th></tr>' +
     L.map(b => { const res = BLK.plans[b.block], S = res ? BP.planStats(res, todayIso()) : null;
-      return '<tr class="click" data-b="' + esc(b.block) + '"' + (b.block === blkSel ? ' style="background:#FFFBEB"' : "") + "><td><b>" + esc(b.block) + "</b></td><td>" + (b.status === "closed" ? '<span class="tag">закрыт</span>' : '<span class="tag g">в работе</span>') + "</td><td>" + (b.projectDate ? ddmmyyyy(b.projectDate) : "—") + "</td>" +
+      return '<tr class="click" data-b="' + esc(b.block) + '"' + (b.block === blkSel ? ' style="background:#FFFBEB"' : "") + "><td><b>" + esc(b.block) + "</b></td><td>" + '<span class="tag g">в работе</span>' + "</td><td>" + (b.projectDate ? ddmmyyyy(b.projectDate) : "—") + "</td>" +
         '<td class="r">' + (S ? S.doneHoles + " / " + S.planHoles + " (" + fmt(S.pctHoles, 1) + " %)" : "—") + '</td><td class="r">' + (S ? fmt(S.donePlanMeters, 1) + " / " + fmt(S.planMeters, 1) + " (" + fmt(S.pctMeters, 1) + " %)" : "—") + '</td><td class="r">' + (S ? S.redrillCount + " / " + fmt(S.redrillMeters, 1) : "—") + '</td><td class="r">' + esc(b.rows) + "</td></tr>"; }).join("") + "</table></div>";
-  box.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { blkSel = tr.dataset.b; renderBlkList(); renderBlkDet(); });
+  box.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { blkSel = tr.dataset.b; renderBlkViews(); });
+}
+
+// Архив: поиск по номеру; без поиска список свёрнут, чтобы не занимать экран
+function renderBlkArch() {
+  const box = $("bkArch"); if (!box) return;
+  const all = BLK.list.filter(blkArchived), q = blkArchQ.toLowerCase();
+  $("bkArchN").textContent = "(" + all.length + ")";
+  $("bkArchT").textContent = blkArchOpen ? "Скрыть список" : "Показать весь архив";
+  $("bkArchT").style.display = all.length && !q ? "" : "none";
+  if (!all.length) { box.innerHTML = '<div class="note">Архив пуст.</div>'; return; }
+  if (!q && !blkArchOpen) { box.innerHTML = ""; return; }
+  const L = all.filter(b => String(b.block).toLowerCase().indexOf(q) >= 0);
+  if (!L.length) { box.innerHTML = '<div class="note">В архиве нет блока с номером «' + esc(blkArchQ) + "».</div>"; return; }
+  box.innerHTML = '<div class="scroll" style="max-height:320px"><table><tr><th>Блок</th><th>Проект от</th><th class="r">Скважин по проекту</th><th class="r">Метры по проекту</th><th></th></tr>' +
+    L.map(b => '<tr class="click" data-b="' + esc(b.block) + '"' + (b.block === blkSel ? ' style="background:#FFFBEB"' : "") + "><td><b>" + esc(b.block) + "</b></td><td>" + (b.projectDate ? ddmmyyyy(b.projectDate) : "—") + '</td><td class="r">' + esc(b.holes) + '</td><td class="r">' + fmt(num(b.planMeters), 1) + '</td><td class="r">' + blkStatBtn(b) + "</td></tr>").join("") + "</table></div>";
+  box.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openArchBlk(tr.dataset.b));
+  blkBindStat(box);
+}
+async function openArchBlk(block) {
+  blkSel = block; renderBlkViews();
+  if (BLK.plans[block]) return;
+  $("bkDet").innerHTML = '<div class="card"><div class="note">Загрузка блока ' + esc(block) + "…</div></div>";
+  try {
+    const res = await blkFetchPlan(block);
+    if (!res || !res.ok) throw new Error((res && res.error) || "ошибка");
+    if (BLK) BLK.plans[block] = res;
+  } catch (e) { msg("Не удалось загрузить блок " + block + ": " + e.message, "err"); }
+  if (BLK && blkSel === block) renderBlkDet();
+}
+
+// Кнопка переноса блока в архив и обратно. В архив — вторым нажатием, с предупреждением, если блок не добурен.
+function blkStatBtn(b) {
+  if (blkArchived(b)) return '<button class="btn" data-st="' + esc(b.block) + '"' + (blkBusy ? " disabled" : "") + ">Вернуть в работу</button>";
+  const armed = blkArm === "st:" + b.block, res = BLK.plans[b.block], S = armed && res ? BP.planStats(res, todayIso()) : null;
+  return '<button class="btn ' + (armed ? "btn-red" : "") + '" data-st="' + esc(b.block) + '"' + (blkBusy ? " disabled" : "") + ">" +
+    (armed ? (S && S.remainHoles ? "Не пробурено скважин: " + S.remainHoles + ". Всё равно убрать?" : "Нажмите ещё раз: убрать") : "Убрать в архив") + "</button>";
+}
+function blkBindStat(box) {
+  box.querySelectorAll("[data-st]").forEach(x => x.onclick = e => { e.stopPropagation(); toggleBlkArch(x.dataset.st); });
+}
+async function toggleBlkArch(block) {
+  const b = BLK && BLK.list.find(x => x.block === block); if (!b || blkBusy) return;
+  const st = blkArchived(b) ? "active" : "closed";
+  if (st === "closed" && blkArm !== "st:" + block) { blkArm = "st:" + block; renderBlkViews(); return; }
+  blkArm = ""; blkBusy = true; renderBlkViews();
+  try {
+    const r = await blkPost({ action: "setDrillBlockStatus", block: block, status: st });
+    if (!r.ok) throw new Error(r.error || "ошибка");
+    b.status = st;
+    if (st === "closed") { if (blkSel === block) blkSel = blkFirstActive(); }
+    else {
+      blkSel = block;
+      if (!BLK.plans[block]) { const res = await blkFetchPlan(block).catch(() => null); if (res && res.ok) BLK.plans[block] = res; }
+    }
+    msg(st === "closed" ? "Блок " + block + " убран в архив. Данные бурения сохранены." : "Блок " + block + " снова в работе.");
+  } catch (e) { msg("Не удалось изменить статус блока " + block + ": " + e.message, "err"); }
+  blkBusy = false; renderBlocks();
 }
 
 function renderBlkDet() {
@@ -784,7 +851,7 @@ function renderBlkDet() {
     (meta.pdfUrl ? '<a class="btn btn-dark" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(meta.pdfUrl) + '">Открыть проект (PDF)</a>' : '<span class="tag">PDF не загружен</span>') +
     '<label class="btn" style="cursor:pointer">' + (meta.pdfUrl ? "Заменить PDF" : "Загрузить PDF") + '<input type="file" id="bkPdf2" accept=".pdf,application/pdf" class="hidden"></label>' +
     '<button class="btn btn-gold" id="bkXls">Выгрузить факт по блоку (.xlsx)</button>' +
-    '<button class="btn ' + (meta.status === "closed" ? "btn-dark" : "") + '" id="bkStat">' + (meta.status === "closed" ? "Вернуть в работу" : "Закрыть блок") + "</button></div>";
+    blkStatBtn(meta) + (blkArchived(meta) ? '<span class="tag">в архиве</span>' : "") + "</div>";
   h += '<div class="kpis"><div class="kpi"><span>Скважин пробурено</span><b>' + S.doneHoles + " / " + S.planHoles + '</b><small>' + fmt(S.pctHoles, 1) + ' %, осталось ' + S.remainHoles + '</small></div>' +
     '<div class="kpi"><span>Метры по проекту</span><b>' + fmt(S.donePlanMeters, 1) + " / " + fmt(S.planMeters, 1) + '</b><small>' + fmt(S.pctMeters, 1) + ' %, осталось ' + fmt(S.remainMeters, 1) + ' м</small></div>' +
     '<div class="kpi"><span>Факт, м (пробуренные скв.)</span><b>' + fmt(S.factMeters, 1) + '</b><small>откл. к проекту ' + (S.factMeters - S.donePlanMeters >= 0 ? "+" : "") + fmt(S.factMeters - S.donePlanMeters, 2) + ' м</small></div>' +
@@ -810,10 +877,7 @@ function renderBlkDet() {
     msg("Загрузка PDF…");
     try { await uploadBlkPdf(meta.block, f); BLK = null; await loadBlocks(); msg("PDF загружен."); } catch (x) { msg("PDF не загрузился: " + x.message, "err"); }
   };
-  $("bkStat").onclick = async () => {
-    const st = meta.status === "closed" ? "active" : "closed";
-    try { const r = await blkPost({ action: "setDrillBlockStatus", block: meta.block, status: st }); if (!r.ok) throw new Error(r.error || "ошибка"); BLK = null; await loadBlocks(); } catch (x) { msg("Не удалось изменить статус: " + x.message, "err"); }
-  };
+  blkBindStat(box);
   $("bkXls").onclick = () => exportBlk(meta, res);
 }
 

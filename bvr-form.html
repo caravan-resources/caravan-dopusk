@@ -32,6 +32,7 @@ textarea { min-height:70px; resize:vertical; }
 .btn { width:100%; padding:14px; border:none; border-radius:10px; font-size:15px; font-weight:800; cursor:pointer; font-family:inherit; min-height:48px; }
 .btn-gold { background:var(--gold); color:var(--navy); } .btn-ghost { background:var(--light); color:var(--navy); }
 .btn-dark { background:var(--navy); color:#fff; }
+.btn-red { background:var(--red); color:#fff; }
 .btn:disabled { opacity:.5; cursor:not-allowed; }
 .toggle { display:flex; align-items:center; gap:8px; padding:10px 12px; border:1.5px solid var(--border); border-radius:10px; background:#fff; font-size:14px; font-weight:700; cursor:pointer; min-height:46px; user-select:none; }
 .toggle.on { background:var(--amberbg); border-color:var(--amber); color:var(--amber); }
@@ -143,6 +144,11 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
     <div class="card">
       <div class="card-title">Примечание к смене</div>
       <textarea id="fNote" placeholder="необязательно"></textarea>
+    </div>
+
+    <div class="card" id="archCard" style="display:none">
+      <div class="card-title">Взорванные блоки</div>
+      <div id="archBox"></div>
     </div>
   </div>
 
@@ -574,6 +580,60 @@ function renderChips() {
   });
 }
 
+// ── взорванный блок: из журнала в архив (статус "closed", только со связью) ──
+// Проект, схема, PDF и смены остаются на сервере; вернуть блок в работу может мастер в панели БВР.
+let archOpen = false, archBlk = "", archBusy = false, archMsg = null;
+function dropBlock(b) {
+  BLOCKS = BLOCKS.map(x => x.block === b ? Object.assign({}, x, { status: "closed" }) : x); delete PLANS[b];
+  try { localStorage.setItem(K_BLOCKS, JSON.stringify(BLOCKS)); localStorage.removeItem(K_PLAN(b)); } catch (e) {}
+}
+function renderArch() {
+  const card = $("archCard"), box = $("archBox");
+  const act = BLOCKS.filter(x => x.status !== "closed");
+  if (EDIT_ID || (!act.length && !archMsg)) { card.style.display = "none"; return; }
+  card.style.display = "block";
+  const note = archMsg ? '<div class="plan ' + (archMsg.ok ? "good" : "bad") + '"><div class="st" style="margin:0">' + esc(archMsg.t) + "</div></div>" : "";
+  const b = act.find(x => x.block === archBlk);
+  if (b) {
+    const res = PLANS[b.block], left = res ? res.holes.filter(h => !h.done).length : 0;
+    box.innerHTML = note + '<div class="plan bad"><b>Убрать блок ' + esc(b.block) + ' из журнала?</b>' +
+      '<div class="pr"><span>Скважин по проекту</span><b>' + esc(b.holes) + "</b></div>" +
+      (res ? '<div class="pr"><span>Не пробурено</span><b>' + left + "</b></div>" : "") +
+      (left ? '<div class="st">Блок не добурен. Проверьте номер.</div>' : "") +
+      '<div class="lg">Блок уйдёт в архив вместе с проектом, схемой и PDF. Сданные смены и метры не изменятся. Вернуть блок может мастер БВР.</div></div>' +
+      '<button class="btn btn-ghost" id="archNo" style="margin-bottom:8px"' + (archBusy ? " disabled" : "") + '>Отмена</button>' +
+      '<button class="btn btn-red" id="archYes"' + (archBusy ? " disabled" : "") + ">" + (archBusy ? "Отправка..." : "Да, блок " + esc(b.block) + " взорван") + "</button>";
+    $("archNo").onclick = () => { archBlk = ""; archMsg = null; renderArch(); };
+    $("archYes").onclick = archiveBlock;
+    return;
+  }
+  if (!archOpen || !act.length) {
+    box.innerHTML = note + (act.length ? '<button class="btn btn-ghost" id="archShow">Убрать взорванный блок</button>' : "");
+    if ($("archShow")) $("archShow").onclick = () => { archOpen = true; archMsg = null; renderArch(); };
+    return;
+  }
+  const used = blocksList();
+  box.innerHTML = note + '<label class="lb">Какой блок взорван?</label><div class="chips">' +
+    act.map(x => '<button type="button" class="chip" data-b="' + esc(x.block) + '"' + (used.indexOf(x.block) >= 0 ? ' disabled style="opacity:.4"' : "") + ">" + esc(x.block) + "</button>").join("") + "</div>" +
+    (act.some(x => used.indexOf(x.block) >= 0) ? '<div class="lg">Блок, выбранный в этой смене, убрать нельзя.</div>' : "") +
+    '<button class="btn btn-ghost" id="archHide" style="margin-top:8px">Закрыть</button>';
+  box.querySelectorAll(".chip").forEach(c => c.onclick = () => { archBlk = c.dataset.b; archMsg = null; renderArch(); });
+  $("archHide").onclick = () => { archOpen = false; archMsg = null; renderArch(); };
+}
+async function archiveBlock() {
+  const b = archBlk; if (!b || archBusy) return;
+  archBusy = true; archMsg = null; renderArch();
+  try {
+    const r = await (await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "setDrillBlockStatus", block: b, status: "closed" }) })).json();
+    if (!r.ok) throw new Error(r.error || "ошибка");
+    dropBlock(b); archBlk = ""; archOpen = false;
+    archMsg = { ok: true, t: "Блок " + b + " убран в архив." };
+  } catch (e) {
+    archMsg = { ok: false, t: e instanceof TypeError ? "Нет связи. Блок остался в журнале, повторите позже." : "Блок не убран: " + e.message };
+  }
+  archBusy = false; renderPlanUI();
+}
+
 function renderPlanCard() {
   const box = $("hPlan"), n = $("hN").value.trim(), P = planInfo(n);
   if (!n || !P.res || !P.h) { box.style.display = "none"; return; }
@@ -606,7 +666,7 @@ $("hSchemeBox").addEventListener("click", e => {
 $("hScheme").onclick = () => { schemeOpen = !schemeOpen; renderPlanUI(); };
 
 function renderPlanUI() {
-  renderChips();
+  renderChips(); renderArch();
   const b = curBlock(), res = PLANS[b];
   $("hScheme").style.display = res ? "block" : "none";
   if (!res) schemeOpen = false;
