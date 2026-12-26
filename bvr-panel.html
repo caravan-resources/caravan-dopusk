@@ -60,7 +60,7 @@ tr.miss td { background:var(--redbg); }
 .dtgrp { font-weight:800; font-size:13px; margin:12px 0 6px; padding-bottom:3px; border-bottom:1.5px solid var(--border); display:flex; justify-content:space-between; } .dtgrp:first-child { margin-top:0; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="bvr-plan.js"></script>
+<script src="bvr-plan.js?v=2"></script>
 </head>
 <body>
 <div id="login">
@@ -700,28 +700,65 @@ function renderBlocks() {
     $("bkArchQ").oninput = e => { blkArchQ = e.target.value.trim(); renderBlkArch(); };
     $("bkArchT").onclick = () => { blkArchOpen = !blkArchOpen; renderBlkArch(); };
     $("bkCsv").onchange = e => { if (e.target.files[0]) blkReadCsv(e.target.files[0]); else { PRE = null; renderBlkPrev(); } };
-    $("bkPdf").onchange = e => { if (PRE) { PRE.pdf = e.target.files[0] || null; renderBlkPrev(); } };
-    $("bkDate").onchange = e => { if (PRE) PRE.date = e.target.value; };
+    $("bkPdf").onchange = e => { if (PRE && !PRE.edit) { PRE.pdf = e.target.files[0] || null; renderBlkPrev(); } };
+    $("bkDate").onchange = e => { if (PRE && !PRE.edit) { PRE.date = e.target.value; renderBlkPrev(); } };
   }
   renderBlkPrev(); renderBlkViews();
 }
 function renderBlkViews() { renderBlkList(); renderBlkArch(); renderBlkDet(); }
 
-function blkReadCsv(file) {
-  const fr = new FileReader();
+// edit — номер блока, если CSV выбран кнопкой «Изменить проект (CSV)» в карточке блока; иначе это форма загрузки вверху
+function blkReadCsv(file, edit) {
+  const fr = new FileReader(), meta = edit ? BLK.list.find(b => b.block === edit) : null;
   fr.onload = () => {
-    const parsed = BP.parsePlanCsv(String(fr.result || ""));
+    let parsed = BP.parsePlanCsv(String(fr.result || ""));
+    if (edit && parsed.ok && parsed.block !== edit) parsed = { ok: false, error: "В файле блок " + parsed.block + ", а открыт блок " + edit + ". Проект не изменён." };
     blkArm = "";
-    PRE = { parsed: parsed, pdf: ($("bkPdf") && $("bkPdf").files[0]) || null, date: $("bkDate") ? $("bkDate").value : "" };
+    if (edit && $("bkCsv")) $("bkCsv").value = "";
+    PRE = { parsed: parsed, edit: edit || "", ack: false, cmp: null, cmpErr: "", pdf: (!edit && $("bkPdf") && $("bkPdf").files[0]) || null, date: meta ? meta.projectDate : ($("bkDate") ? $("bkDate").value : "") };
     renderBlkPrev();
+    if (parsed.ok && blkExists(parsed.block)) blkCompare(PRE);
   };
-  fr.onerror = () => { PRE = { parsed: { ok: false, error: "Не удалось прочитать файл" } }; renderBlkPrev(); };
+  fr.onerror = () => { PRE = { parsed: { ok: false, error: "Не удалось прочитать файл" }, edit: edit || "" }; renderBlkPrev(); };
   fr.readAsText(file, "utf-8");
 }
+// Сверка нового CSV с текущим проектом. План и факт запрашиваются заново: пока панель открыта, буровики могли сдать смены.
+async function blkCompare(pre) {
+  try {
+    const res = await blkFetchPlan(pre.parsed.block);
+    if (!res || !res.ok) throw new Error((res && res.error) || "ошибка");
+    pre.cmp = BP.diffPlan(res, pre.parsed.holes);
+  } catch (e) { pre.cmpErr = e.message; }
+  if (PRE === pre) renderBlkPrev();
+}
+const blkRiskKey = D => JSON.stringify([D.lost, D.renum]);
+function blkCmpHtml() {
+  if (PRE.cmpErr) return '<div class="warnbox" style="margin-top:10px">Не удалось получить текущий проект для сверки: ' + esc(PRE.cmpErr) + '. Без сверки замена недоступна. <button class="btn" id="bkCmpRetry">Повторить</button></div>';
+  if (!PRE.cmp) return '<div class="note" style="margin-top:10px">Сверка с текущим проектом…</div>';
+  const D = PRE.cmp, nums = a => a.map(x => "№" + esc(x)).join(", ");
+  if (D.equal) return '<div class="warnbox" style="margin-top:10px">Скважины в файле совпадают с загруженным проектом: изменений нет.</div>';
+  let h = '<h3 style="margin-top:14px">Что изменится в проекте</h3><div class="note">Изменено скважин: <b>' + D.changed.length + "</b> (из них с новыми координатами устья: <b>" + D.moved + "</b>), добавлено: <b>" + D.added.length + "</b>, убрано: <b>" + D.removed.length + "</b>, без изменений: <b>" + D.same + "</b>.</div>";
+  if (D.added.length) h += '<div class="note"><b>Добавлены:</b> ' + nums(D.added) + "</div>";
+  if (D.removed.length) h += '<div class="note"><b>Убраны:</b> ' + nums(D.removed) + "</div>";
+  if (D.matched.length) h += '<div class="note"><b>Уже пробурены, раньше числились вне проекта, теперь войдут в него:</b> ' + nums(D.matched) + "</div>";
+  if (D.factMoved.length) h += '<div class="note"><b>Уже пробурены, а устье в проекте сдвинуто больше чем на 0,5 м:</b> ' + D.factMoved.map(x => "№" + esc(x.hole) + " (на " + fmt(x.shift, 2) + " м)").join(", ") + ". Факт останется за этими номерами.</div>";
+  if (D.changed.length) h += '<div class="scroll" style="max-height:260px"><table class="pv"><tr><th>№</th><th>Факт</th><th class="r">Восток: было → стало</th><th class="r">Север: было → стало</th><th class="r">Сдвиг, м</th><th>Остальное</th></tr>' +
+    D.changed.map(x => { const p = k => x.xy ? fmt(num(x.from[k]), 2) + " → " + fmt(num(x.to[k]), 2) : "—";
+      return "<tr><td><b>" + esc(x.hole) + "</b></td><td>" + (x.fact ? "есть" : "—") + '</td><td class="r">' + p("eastStart") + '</td><td class="r">' + p("northStart") + '</td><td class="r">' + (x.xy ? fmt(x.shift, 2) : "—") + "</td><td>" + (x.fields.map(f => esc(f.name) + " " + fmt(f.from, 2) + " → " + fmt(f.to, 2)).join("; ") || "—") + "</td></tr>"; }).join("") + "</table></div>";
+  if (D.risk) {
+    h += '<div class="warnbox" style="margin-top:10px;background:#FEF2F2;border-color:#DC2626;color:#DC2626">' +
+      (D.lost.length ? "<div>В новом проекте нет скважин, по которым уже есть факт: " + nums(D.lost) + ". Записи смен сохранятся, но эти скважины выпадут из выполнения плана и будут показаны как «нет в проекте блока».</div>" : "") +
+      (D.renum.length ? "<div>Похоже, скважины с фактом перенумерованы: " + D.renum.map(x => "была №" + esc(x.hole) + ", на её месте теперь №" + esc(x.at)).join("; ") + ". Факт привязан к номеру и на новый номер сам не перейдёт. Если нумерация изменена случайно, исправьте CSV.</div>" : "") +
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="bkAck"' + (PRE.ack ? " checked" : "") + "> Список проверен, всё равно заменить проект</label></div>";
+  }
+  return h;
+}
 
+// Предпросмотр показывается там, где выбран файл: в форме загрузки (bkPrev) или в карточке блока (bkEdit)
 function renderBlkPrev() {
-  const box = $("bkPrev"); if (!box) return;
-  if (!PRE) { box.innerHTML = ""; return; }
+  ["bkPrev", "bkEdit"].forEach(id => { if ($(id)) $(id).innerHTML = ""; });
+  if (!PRE || (PRE.edit && PRE.edit !== blkSel)) return;
+  const box = $(PRE.edit ? "bkEdit" : "bkPrev"); if (!box) return;
   const P = PRE.parsed;
   if (!P.ok) { box.innerHTML = '<div class="warnbox" style="margin-top:12px;background:#FEF2F2;border-color:#DC2626;color:#DC2626">' + esc(P.error) + "</div>"; return; }
   const S = P.summary, ex = blkExists(P.block);
@@ -737,13 +774,30 @@ function renderBlkPrev() {
     BP.rowSummary(P.holes).map(r => '<tr><td><b>' + r.row + '</b></td><td class="r">' + r.count + '</td><td class="r">' + fmt(r.meters, 2) + "</td><td>№" + r.from + "–" + r.to + "</td></tr>").join("") + "</table>" +
     '<div class="note">Вывод, не данные проекта: в CSV колонки «ряд» нет. Ряд определён методом «' + esc(P.rowsMethod) + '»' + (P.rowsMethod === "нумерация" ? " (ряд открывает серия наклонных скважин)" : "") + '. Сверьте количество рядов и состав со схемой PDF: в PDF блока 3780316 указано 7 рядов.</div></div>' +
     '<div style="flex:1;min-width:300px;max-width:520px">' + BP.planSvg(P.holes.map(x => Object.assign({}, x, { done: false })), { labels: false }) + "</div></div>";
+  const meta = ex ? BLK.list.find(b => b.block === P.block) : null;
+  if (ex) h += blkCmpHtml();
+  if (ex && ((!S.area && num(meta.area)) || (!S.volume && num(meta.volume)))) h += '<div class="note">Площадь или объём в файле не найдены: останутся прежние значения.</div>';
+  if (PRE.edit) h += '<div class="note" style="margin:10px 0 3px">Дата проекта</div><input type="date" id="bkDate2" value="' + esc(PRE.date) + '">';
+  const lock = blkBusy || (ex && !blkCanReplace(meta));
   if (ex) h += '<div class="warnbox" style="margin-top:10px">Блок ' + esc(P.block) + ' уже загружен. Новый план заменит прежний; прежние строки плана сохранятся в архиве («БВР-План-Архив»). Факт по сменам не меняется.</div>';
-  h += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn ' + (ex ? "btn-red" : "btn-gold") + '" id="bkSave"' + (blkBusy ? " disabled" : "") + ">" +
+  h += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn ' + (ex ? "btn-red" : "btn-gold") + '" id="bkSave"' + (lock ? " disabled" : "") + ">" +
     (blkBusy ? "Сохранение…" : (ex ? (blkArm === "save" ? "Нажмите ещё раз: заменить план блока" : "Заменить план блока") : "Сохранить проект блока")) + "</button>" +
-    '<span class="note">' + (PRE.pdf ? "PDF: " + esc(PRE.pdf.name) + " (" + fmt(PRE.pdf.size / 1048576, 1) + " МБ)" : "PDF не выбран") + "</span></div>";
+    (PRE.edit ? '<button class="btn" id="bkCancel"' + (blkBusy ? " disabled" : "") + ">Отмена</button>" : "") +
+    '<span class="note">' + (PRE.edit ? "PDF блока останется прежним, он меняется отдельной кнопкой." : PRE.pdf ? "PDF: " + esc(PRE.pdf.name) + " (" + fmt(PRE.pdf.size / 1048576, 1) + " МБ)" : "PDF не выбран") + "</span></div>";
   box.innerHTML = h;
   $("bkSave").onclick = saveBlkPlan;
+  if ($("bkCancel")) $("bkCancel").onclick = blkCancelEdit;
+  if ($("bkDate2")) $("bkDate2").onchange = e => { PRE.date = e.target.value; renderBlkPrev(); };
+  if ($("bkAck")) $("bkAck").onchange = e => { PRE.ack = e.target.checked; blkArm = ""; renderBlkPrev(); };
+  if ($("bkCmpRetry")) $("bkCmpRetry").onclick = () => { PRE.cmpErr = ""; renderBlkPrev(); blkCompare(PRE); };
 }
+// Заменить можно после сверки, если есть что менять и предупреждение о скважинах с фактом подтверждено
+function blkCanReplace(meta) {
+  if (!PRE.cmp) return false;
+  if (PRE.cmp.equal && !PRE.pdf && (!PRE.date || PRE.date === meta.projectDate)) return false;
+  return !PRE.cmp.risk || PRE.ack;
+}
+function blkCancelEdit() { PRE = null; blkArm = ""; renderBlkPrev(); }
 
 function fileB64(file) {
   return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = () => rej(new Error("не удалось прочитать PDF")); fr.readAsDataURL(file); });
@@ -756,16 +810,24 @@ async function uploadBlkPdf(block, file) {
 }
 async function saveBlkPlan() {
   const P = PRE && PRE.parsed; if (!P || !P.ok || blkBusy) return;
-  const ex = blkExists(P.block);
+  const ex = blkExists(P.block), pre = PRE, meta = ex ? BLK.list.find(b => b.block === P.block) : {};
+  if (ex && !blkCanReplace(meta)) return;
   if (ex && blkArm !== "save") { blkArm = "save"; renderBlkPrev(); return; }
   blkBusy = true; blkArm = ""; renderBlkPrev();
   let note = "";
   try {
-    const r = await blkPost({ action: "saveDrillPlan", block: P.block, projectDate: (PRE.date || ""), area: P.summary.area, volume: P.summary.volume, holes: P.holes, overwrite: ex });
+    if (ex) {   // за время предпросмотра буровик мог сдать смену: список скважин с фактом сверяется ещё раз
+      const res = await blkFetchPlan(P.block);
+      if (!res || !res.ok) throw new Error((res && res.error) || "нет ответа сервера");
+      const D = BP.diffPlan(res, P.holes), changed = blkRiskKey(D) !== blkRiskKey(pre.cmp);
+      pre.cmp = D;
+      if (changed) { pre.ack = false; blkBusy = false; renderBlkPrev(); msg("Пока файл был открыт, по блоку сдали новую смену. Проверьте список скважин с фактом ещё раз.", "err"); return; }
+    }
+    const r = await blkPost({ action: "saveDrillPlan", block: P.block, projectDate: (pre.date || ""), area: P.summary.area || num(meta.area), volume: P.summary.volume || num(meta.volume), holes: P.holes, overwrite: ex });
     if (!r.ok) throw new Error(r.error || "ошибка");
     note = "План блока " + P.block + " сохранён: " + r.holes + " скв., " + fmt(r.planMeters, 2) + " м.";
-    if (PRE.pdf) {
-      try { await uploadBlkPdf(P.block, PRE.pdf); note += " PDF загружен."; }
+    if (pre.pdf) {
+      try { await uploadBlkPdf(P.block, pre.pdf); note += " PDF загружен."; }
       catch (e) { note += " PDF не загрузился (" + e.message + "): план сохранён, загрузите PDF повторно в карточке блока."; }
     }
     const blk = P.block; PRE = null; blkSel = blk;
@@ -850,8 +912,9 @@ function renderBlkDet() {
   let h = '<div class="card"><h3>Блок ' + esc(meta.block) + ' — статистика по плану</h3><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
     (meta.pdfUrl ? '<a class="btn btn-dark" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(meta.pdfUrl) + '">Открыть проект (PDF)</a>' : '<span class="tag">PDF не загружен</span>') +
     '<label class="btn" style="cursor:pointer">' + (meta.pdfUrl ? "Заменить PDF" : "Загрузить PDF") + '<input type="file" id="bkPdf2" accept=".pdf,application/pdf" class="hidden"></label>' +
+    '<label class="btn" style="cursor:pointer">Изменить проект (CSV)<input type="file" id="bkCsv2" accept=".csv,text/csv" class="hidden"></label>' +
     '<button class="btn btn-gold" id="bkXls">Выгрузить факт по блоку (.xlsx)</button>' +
-    blkStatBtn(meta) + (blkArchived(meta) ? '<span class="tag">в архиве</span>' : "") + "</div>";
+    blkStatBtn(meta) + (blkArchived(meta) ? '<span class="tag">в архиве</span>' : "") + '</div><div id="bkEdit" style="margin-bottom:12px"></div>';
   h += '<div class="kpis"><div class="kpi"><span>Скважин пробурено</span><b>' + S.doneHoles + " / " + S.planHoles + '</b><small>' + fmt(S.pctHoles, 1) + ' %, осталось ' + S.remainHoles + '</small></div>' +
     '<div class="kpi"><span>Метры по проекту</span><b>' + fmt(S.donePlanMeters, 1) + " / " + fmt(S.planMeters, 1) + '</b><small>' + fmt(S.pctMeters, 1) + ' %, осталось ' + fmt(S.remainMeters, 1) + ' м</small></div>' +
     '<div class="kpi"><span>Факт, м (пробуренные скв.)</span><b>' + fmt(S.factMeters, 1) + '</b><small>откл. к проекту ' + (S.factMeters - S.donePlanMeters >= 0 ? "+" : "") + fmt(S.factMeters - S.donePlanMeters, 2) + ' м</small></div>' +
@@ -879,6 +942,8 @@ function renderBlkDet() {
   };
   blkBindStat(box);
   $("bkXls").onclick = () => exportBlk(meta, res);
+  $("bkCsv2").onchange = e => { const f = e.target.files[0]; if (f && !blkBusy) blkReadCsv(f, meta.block); e.target.value = ""; };
+  if (PRE && PRE.edit === meta.block) renderBlkPrev();
 }
 
 function exportBlk(meta, res) {
