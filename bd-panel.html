@@ -124,6 +124,7 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 .pe-sc { display:inline-block; font-size:11px; font-weight:800; padding:1px 7px; border-radius:6px; margin:2px 4px 0 0; background:#F1F5F9; color:#475569; }
 .pe-sc.hi { background:#DCFCE7; color:#166534; } .pe-sc.mid { background:#FEF3C7; color:#92400E; } .pe-sc.lo { background:#FEE2E2; color:#991B1B; }
 .pe-sc.tot { outline:1.5px solid currentColor; }
+.pe-w { font-size:10px; font-weight:800; color:#94A3B8; white-space:nowrap; }
 .pe-mark { font-weight:800; width:34px; text-align:center; flex-shrink:0; }
 
 .q-edit { border:1.5px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
@@ -458,8 +459,9 @@ const certSel = new Set();
 
 const TRAINING_KINDS = ["Полный курс (теория + практика)", "Теоретическое обучение", "Практическое вождение", "Повторное (ежегодное) обучение", "Внеплановое обучение"];
 // Оценка практического вождения: три раздела, по каждому пункту Да / Нет / Н/Д.
-// Балл раздела — по доле «Да» среди оценённых пунктов (как блок «Обязанности» в оценке операторов):
-// ≥85% → 5, ≥75% → 4, ≥65% → 3, ≥55% → 2, иначе 1. Итог — среднее по оценённым разделам.
+// Штрафная система (предложение инструктора): старт 100 баллов, каждое «Нет» снимает вес пункта;
+// 70 и ниже — «Не сдал» (пересдача). Вес пункта сохраняется в записи, чтобы старые оценки не менялись
+// при правке весов. Записи без веса — прежний счёт (балл 1–5 по разделу).
 const PRACTICE_SECTIONS = [
   { name: "Учебный полигон", short: "Полигон", items: [
     "Упражнение «Габаритная змейка передним ходом»",
@@ -491,10 +493,39 @@ const PRACTICE_SECTIONS = [
     "Правильный выбор передачи скорости во время спуска и подъёма",
     "Правильная парковка лицом к выезду на специально отведённом/безопасном месте"] }
 ];
+const PRACTICE_PASS_ABOVE = 70;   // 70 и ниже — пересдача
+const PRACTICE_WEIGHTS = {
+  "Упражнение «Габаритная змейка передним ходом»": 10,
+  "Упражнение «Габаритная змейка задним ходом»": 10,
+  "Упражнение «Крест»": 10,
+  "Упражнение «Остановка и начало движения на подъёме» (эстакада)": 10,
+  "Упражнение «Габаритное маневрирование в ограниченном пространстве» и правила парковки/стоянки (гараж)": 10,
+  "Проверка ТС на наличие/отсутствие технических неисправностей и заполнение проверочного листа": 10,
+  "Проверка на наличие препятствий вокруг и обход 360 градусов автомобиля": 20,
+  "Подготовка рабочего места водителя: настройка кресла, зеркала": 5,
+  "Использование ремня безопасности и проверка пассажиров": 20,
+  "Использование контрольных приборов при запуске двигателя": 5,
+  "Использование внешних световых приборов": 5,
+  "Своевременность включения указателей поворотов": 10,
+  "Подача звукового сигнала перед движением вперёд/назад": 10,
+  "Соблюдение скорости, соответствующей дорожным условиям и дорожным знакам": 20,
+  "Соблюдение дистанции 4-х секунд во время движения": 20,
+  "Соблюдение дистанции во время остановки": 10,
+  "Полный обзор и осмотр дороги": 10,
+  "Проверка на присутствие пешеходов": 20,
+  "Уделение внимания к приближающимся транспортным средствам": 10,
+  "Визуальная проверка на перекрёстках": 10,
+  "Действия, отвлекающие внимание водителя (рация/телефон/разговоры)": 20,
+  "Безопасное движение задним ходом": 20,
+  "Использование безопасного торможения": 10,
+  "Плавность хода, точность выбора передач, безопасное руление, ускорение": 5,
+  "Правильный выбор передачи скорости во время спуска и подъёма": 10,
+  "Правильная парковка лицом к выезду на специально отведённом/безопасном месте": 5
+};
 const PRACTICE_THRESHOLDS = [{ min: .85, score: 5 }, { min: .75, score: 4 }, { min: .65, score: 3 }, { min: .55, score: 2 }, { min: 0, score: 1 }];
 function practiceBlank() {
   const out = [];
-  PRACTICE_SECTIONS.forEach((sec, si) => sec.items.forEach(item => out.push({ sec: si + 1, item, v: "", ok: false })));
+  PRACTICE_SECTIONS.forEach((sec, si) => sec.items.forEach(item => out.push({ sec: si + 1, item, w: PRACTICE_WEIGHTS[item] || 10, v: "", ok: false })));
   return out;
 }
 function parseChecklist(json) {
@@ -504,6 +535,13 @@ function parseChecklist(json) {
 // null — старая запись (галочки без разделов)
 function practiceScores(chk) {
   if (!chk.length || !chk.every(c => c.sec)) return null;
+  if (chk.every(c => c.w != null && c.w !== "")) {
+    const ev = chk.filter(c => c.v === "1" || c.v === "0" || c.v === "-");
+    const fails = chk.filter(c => c.v === "0");
+    const lost = fails.reduce((a, c) => a + Number(c.w || 0), 0);
+    const secs = PRACTICE_SECTIONS.map((_, i) => fails.filter(c => Number(c.sec) === i + 1).reduce((a, c) => a + Number(c.w || 0), 0));
+    return { mode: "pts", total: ev.length ? Math.max(0, 100 - lost) : "-", lost, fails: fails.length, secs, answered: ev.length, count: chk.length };
+  }
   const secs = PRACTICE_SECTIONS.map((_, i) => {
     const ev = chk.filter(c => Number(c.sec) === i + 1 && (c.v === "1" || c.v === "0"));
     if (!ev.length) return "-";
@@ -517,11 +555,18 @@ function practiceScores(chk) {
 // Предложение результата практики: каждый оценённый раздел не ниже 3
 function practiceVerdict(sc) {
   if (!sc || sc.total === "-") return "";
+  if (sc.mode === "pts") return sc.total > PRACTICE_PASS_ABOVE ? "Сдал" : "Не сдал";
   return sc.secs.every(x => x === "-" || x >= 3) ? "Сдал" : "Не сдал";
 }
 function scoreCls(n) { return n === "-" ? "" : n >= 4 ? "hi" : n <= 2 ? "lo" : "mid"; }
 function practiceSummaryHTML(sc) {
   if (!sc) return "";
+  if (sc.mode === "pts") {
+    const cls = sc.total === "-" ? "" : sc.total <= PRACTICE_PASS_ABOVE ? "lo" : sc.total < 90 ? "mid" : "hi";
+    return `<span class="pe-sc tot ${cls}">${sc.total} / 100</span>` +
+      (sc.fails ? `<span class="pe-sc lo">нарушений: ${sc.fails} (−${sc.lost})</span>` : `<span class="pe-sc hi">без нарушений</span>`) +
+      (sc.total !== "-" && sc.total <= PRACTICE_PASS_ABOVE ? `<span class="pe-sc lo">пересдача</span>` : "");
+  }
   return PRACTICE_SECTIONS.map((s, i) => `<span class="pe-sc ${scoreCls(sc.secs[i])}" title="${esc(s.name)}">${esc(s.short)} ${sc.secs[i]}</span>`).join("") +
     `<span class="pe-sc tot ${scoreCls(sc.total === "-" ? "-" : Math.round(sc.total))}">Итог ${sc.total}</span>`;
 }
@@ -1090,7 +1135,7 @@ function collectTrInputs() {
     TR_INPUTS[id] = {
       theory: row.querySelector(".tr-th").value,
       practice: row.querySelector(".tr-pr").value,
-      checklist: Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, v: r.dataset.v || "", ok: r.dataset.v === "1" })),
+      checklist: Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, w: Number(r.dataset.w), v: r.dataset.v || "", ok: r.dataset.v === "1" })),
       prManual: row.querySelector(".tr-pr").dataset.manual === "1",
       open: row.querySelector("details").open
     };
@@ -1119,12 +1164,12 @@ function renderTrPicked() {
       <details ${inp.open ? "open" : ""}><summary style="cursor:pointer;margin-top:6px"><span class="muted">Оценка практического вождения</span> <span class="pe-sum">${sc && sc.total !== "-" ? practiceSummaryHTML(sc) : `<span class="muted">· не заполнена</span>`}</span></summary>
         ${PRACTICE_SECTIONS.map((sec, si) => `<div class="pe-sec">
           <div class="pe-sec-h"><span>${si + 1}. ${esc(sec.name)}</span><button type="button" class="btn ghost sm" data-pe-all="${si + 1}">Все — Да</button></div>
-          ${chk.filter(c => Number(c.sec) === si + 1).map(c => `<div class="pe-row" data-sec="${si + 1}" data-item="${esc(c.item)}" data-v="${esc(c.v || "")}">
-            <span class="t">${esc(c.item)}</span>
+          ${chk.filter(c => Number(c.sec) === si + 1).map(c => `<div class="pe-row" data-sec="${si + 1}" data-item="${esc(c.item)}" data-w="${esc(c.w != null ? c.w : (PRACTICE_WEIGHTS[c.item] || 10))}" data-v="${esc(c.v || "")}">
+            <span class="t">${esc(c.item)} <span class="pe-w">−${esc(c.w != null ? c.w : (PRACTICE_WEIGHTS[c.item] || 10))}</span></span>
             <span class="pe-opts">${[["1", "Да", "y"], ["0", "Нет", "n"], ["-", "Н/Д", "na"]].map(([v, l, k]) => `<button type="button" class="pe-btn ${k} ${c.v === v ? "on" : ""}" data-v="${v}">${l}</button>`).join("")}</span>
           </div>`).join("")}
         </div>`).join("")}
-        <div class="muted" style="margin-top:6px;font-size:11px">Балл раздела по доле «Да»: от 85% — 5, от 75% — 4, от 65% — 3, от 55% — 2, ниже — 1. «Практика» ставится сама: «Сдал», если каждый раздел не ниже 3 (можно поменять вручную).</div>
+        <div class="muted" style="margin-top:6px;font-size:11px">Старт — 100 баллов, каждое «Нет» снимает баллы пункта (указаны справа от названия). 70 и ниже — пересдача. «Практика» ставится сама (можно поменять вручную).</div>
       </details>
     </div>`;
   }).join("");
@@ -1135,7 +1180,7 @@ function wirePracticeEval(row) {
   const pr = row.querySelector(".tr-pr");
   pr.addEventListener("change", () => { pr.dataset.manual = "1"; });
   const refresh = () => {
-    const chk = Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, v: r.dataset.v || "" }));
+    const chk = Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, w: Number(r.dataset.w), v: r.dataset.v || "" }));
     const sc = practiceScores(chk);
     row.querySelector(".pe-sum").innerHTML = sc && sc.total !== "-" ? practiceSummaryHTML(sc) : `<span class="muted">· не заполнена</span>`;
     const vd = practiceVerdict(sc);
@@ -1163,8 +1208,8 @@ function practiceViewHTML(json) {
   if (!sc) return `<div class="sect">Чек-лист практики (старая форма)</div>` +
     chk.map(c => `<div class="pe-row"><span class="t">${esc(c.item)}</span>${c.ok ? `<span class="pe-mark" style="color:#166534">✓</span>` : `<span class="pe-mark" style="color:#991B1B">✗</span>`}</div>`).join("");
   return `<div class="sect">Оценка практического вождения</div><div style="margin-bottom:4px">${practiceSummaryHTML(sc)}</div>` +
-    PRACTICE_SECTIONS.map((s, i) => `<div class="pe-sec"><div class="pe-sec-h"><span>${i + 1}. ${esc(s.name)}</span><span>${sc.secs[i]}</span></div>` +
-      chk.filter(c => Number(c.sec) === i + 1).map(c => `<div class="pe-row"><span class="t">${esc(c.item)}</span>${mark(c.v)}</div>`).join("") + `</div>`).join("");
+    PRACTICE_SECTIONS.map((s, i) => `<div class="pe-sec"><div class="pe-sec-h"><span>${i + 1}. ${esc(s.name)}</span><span>${sc.mode === "pts" ? (sc.secs[i] ? "−" + sc.secs[i] : "0") : sc.secs[i]}</span></div>` +
+      chk.filter(c => Number(c.sec) === i + 1).map(c => `<div class="pe-row"><span class="t">${esc(c.item)}${sc.mode === "pts" ? ` <span class="pe-w">−${esc(c.w)}</span>` : ""}</span>${mark(c.v)}</div>`).join("") + `</div>`).join("");
 }
 
 async function saveTraining() {
