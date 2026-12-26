@@ -112,6 +112,19 @@ table.t tr.row { cursor:pointer; } table.t tr.row:hover td { background:#F8FAFC;
 .chk-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 14px; margin-top:8px; font-size:12px; }
 @media (max-width:640px) { .chk-grid { grid-template-columns:1fr; } }
 .chk-grid label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+.pe-sec { margin-top:10px; }
+.pe-sec-h { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:800; font-size:12px; color:var(--navy,#0B1A35); padding:4px 0; border-bottom:1.5px solid var(--border); }
+.pe-row { display:flex; gap:10px; align-items:center; justify-content:space-between; font-size:12px; padding:4px 0; border-bottom:1px solid var(--border); }
+.pe-row .t { flex:1; }
+.pe-opts { display:flex; gap:4px; flex-shrink:0; }
+.pe-btn { border:1px solid var(--border); background:#fff; border-radius:6px; padding:2px 9px; font-size:11px; font-weight:700; cursor:pointer; color:#475569; }
+.pe-btn.on.y { background:#DCFCE7; border-color:#16A34A; color:#166534; }
+.pe-btn.on.n { background:#FEE2E2; border-color:#DC2626; color:#991B1B; }
+.pe-btn.on.na { background:#E2E8F0; border-color:#94A3B8; color:#334155; }
+.pe-sc { display:inline-block; font-size:11px; font-weight:800; padding:1px 7px; border-radius:6px; margin:2px 4px 0 0; background:#F1F5F9; color:#475569; }
+.pe-sc.hi { background:#DCFCE7; color:#166534; } .pe-sc.mid { background:#FEF3C7; color:#92400E; } .pe-sc.lo { background:#FEE2E2; color:#991B1B; }
+.pe-sc.tot { outline:1.5px solid currentColor; }
+.pe-mark { font-weight:800; width:34px; text-align:center; flex-shrink:0; }
 
 .q-edit { border:1.5px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
 .q-edit .hd { display:flex; gap:8px; align-items:flex-start; }
@@ -444,18 +457,74 @@ let DATA = { employees:[], training:[], tests:[], results:[], library:[], roster
 const certSel = new Set();
 
 const TRAINING_KINDS = ["Полный курс (теория + практика)", "Теоретическое обучение", "Практическое вождение", "Повторное (ежегодное) обучение", "Внеплановое обучение"];
-const PRACTICE_ITEMS = [
-  "Предрейсовый осмотр выполнен полностью",
-  "Посадка, регулировка зеркал, ремень безопасности",
-  "Плавное трогание, управление без рывков",
-  "Соблюдение скоростного режима",
-  "Дистанция и боковой интервал",
-  "Зеркала и указатели поворота",
-  "Взаимодействие с крупной техникой (связь, приоритет)",
-  "Движение задним ходом и маневрирование",
-  "Остановка и трогание на уклоне",
-  "Постановка на стоянку"
+// Оценка практического вождения: три раздела, по каждому пункту Да / Нет / Н/Д.
+// Балл раздела — по доле «Да» среди оценённых пунктов (как блок «Обязанности» в оценке операторов):
+// ≥85% → 5, ≥75% → 4, ≥65% → 3, ≥55% → 2, иначе 1. Итог — среднее по оценённым разделам.
+const PRACTICE_SECTIONS = [
+  { name: "Учебный полигон", short: "Полигон", items: [
+    "Упражнение «Габаритная змейка передним ходом»",
+    "Упражнение «Габаритная змейка задним ходом»",
+    "Упражнение «Крест»",
+    "Упражнение «Остановка и начало движения на подъёме» (эстакада)",
+    "Упражнение «Габаритное маневрирование в ограниченном пространстве» и правила парковки/стоянки (гараж)"] },
+  { name: "Вождение с комментариями", short: "Комментарии", items: [
+    "Проверка ТС на наличие/отсутствие технических неисправностей и заполнение проверочного листа",
+    "Проверка на наличие препятствий вокруг и обход 360 градусов автомобиля",
+    "Подготовка рабочего места водителя: настройка кресла, зеркала",
+    "Использование ремня безопасности и проверка пассажиров",
+    "Использование контрольных приборов при запуске двигателя",
+    "Использование внешних световых приборов",
+    "Своевременность включения указателей поворотов",
+    "Подача звукового сигнала перед движением вперёд/назад"] },
+  { name: "Во время поездки", short: "Поездка", items: [
+    "Соблюдение скорости, соответствующей дорожным условиям и дорожным знакам",
+    "Соблюдение дистанции 4-х секунд во время движения",
+    "Соблюдение дистанции во время остановки",
+    "Полный обзор и осмотр дороги",
+    "Проверка на присутствие пешеходов",
+    "Уделение внимания к приближающимся транспортным средствам",
+    "Визуальная проверка на перекрёстках",
+    "Действия, отвлекающие внимание водителя (рация/телефон/разговоры)",
+    "Безопасное движение задним ходом",
+    "Использование безопасного торможения",
+    "Плавность хода, точность выбора передач, безопасное руление, ускорение",
+    "Правильный выбор передачи скорости во время спуска и подъёма",
+    "Правильная парковка лицом к выезду на специально отведённом/безопасном месте"] }
 ];
+const PRACTICE_THRESHOLDS = [{ min: .85, score: 5 }, { min: .75, score: 4 }, { min: .65, score: 3 }, { min: .55, score: 2 }, { min: 0, score: 1 }];
+function practiceBlank() {
+  const out = [];
+  PRACTICE_SECTIONS.forEach((sec, si) => sec.items.forEach(item => out.push({ sec: si + 1, item, v: "", ok: false })));
+  return out;
+}
+function parseChecklist(json) {
+  if (Array.isArray(json)) return json;
+  try { const a = JSON.parse(json || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+// null — старая запись (галочки без разделов)
+function practiceScores(chk) {
+  if (!chk.length || !chk.every(c => c.sec)) return null;
+  const secs = PRACTICE_SECTIONS.map((_, i) => {
+    const ev = chk.filter(c => Number(c.sec) === i + 1 && (c.v === "1" || c.v === "0"));
+    if (!ev.length) return "-";
+    const pct = ev.filter(c => c.v === "1").length / ev.length;
+    return PRACTICE_THRESHOLDS.find(t => pct >= t.min).score;
+  });
+  const nums = secs.filter(x => x !== "-");
+  const total = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 100) / 100 : "-";
+  return { secs, total, answered: chk.filter(c => c.v === "1" || c.v === "0" || c.v === "-").length, count: chk.length };
+}
+// Предложение результата практики: каждый оценённый раздел не ниже 3
+function practiceVerdict(sc) {
+  if (!sc || sc.total === "-") return "";
+  return sc.secs.every(x => x === "-" || x >= 3) ? "Сдал" : "Не сдал";
+}
+function scoreCls(n) { return n === "-" ? "" : n >= 4 ? "hi" : n <= 2 ? "lo" : "mid"; }
+function practiceSummaryHTML(sc) {
+  if (!sc) return "";
+  return PRACTICE_SECTIONS.map((s, i) => `<span class="pe-sc ${scoreCls(sc.secs[i])}" title="${esc(s.name)}">${esc(s.short)} ${sc.secs[i]}</span>`).join("") +
+    `<span class="pe-sc tot ${scoreCls(sc.total === "-" ? "-" : Math.round(sc.total))}">Итог ${sc.total}</span>`;
+}
 // Отметки на удостоверении (как в бумажном образце)
 const VEHICLE_TYPES = [["легковое", "Водитель легкового ТС"], ["грузовое", "Водитель грузового ТС"], ["автобус", "Водитель автобуса"]];
 const LIB_TYPES = ["Закон", "Кодекс", "Постановление Правительства", "Приказ", "Инструкция предприятия", "Методичка", "Видео", "Другое"];
@@ -951,8 +1020,10 @@ function resPill(v) {
   return esc(v);
 }
 function checklistBadge(json) {
-  let arr = []; try { arr = JSON.parse(json || "[]"); } catch (e) {}
+  const arr = parseChecklist(json);
   if (!arr.length) return "";
+  const sc = practiceScores(arr);
+  if (sc) return sc.total === "-" ? `<div class="muted">оценка не заполнена</div>` : `<div>${practiceSummaryHTML(sc)}</div>`;
   const ok = arr.filter(x => x.ok).length;
   return `<div class="muted">чек-лист ${ok}/${arr.length}</div>`;
 }
@@ -1019,7 +1090,8 @@ function collectTrInputs() {
     TR_INPUTS[id] = {
       theory: row.querySelector(".tr-th").value,
       practice: row.querySelector(".tr-pr").value,
-      checklist: Array.from(row.querySelectorAll(".chk-grid input")).map(c => ({ item: c.dataset.item, ok: c.checked })),
+      checklist: Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, v: r.dataset.v || "", ok: r.dataset.v === "1" })),
+      prManual: row.querySelector(".tr-pr").dataset.manual === "1",
       open: row.querySelector("details").open
     };
   });
@@ -1036,18 +1108,63 @@ function renderTrPicked() {
     const theoryDefault = inp.theory != null ? inp.theory : (bp ? `Сдал (${bp.percent}%)` : "");
     const theoryOpts = ["", "Сдал", "Не сдал"];
     if (bp) theoryOpts.splice(1, 0, `Сдал (${bp.percent}%)`);
-    const chk = inp.checklist || PRACTICE_ITEMS.map(it => ({ item: it, ok: true }));
+    const chk = inp.checklist || practiceBlank();
+    const sc = practiceScores(chk);
     return `<div class="tr-emp" data-id="${esc(id)}">
       <div class="top">
         <div class="nm">${esc(e.fio)}<div class="muted" style="font-weight:400">${bp ? `тест сдан ${esc(bp.percent)}% (${esc(String(bp.date).slice(0,10))})` : "тест в системе не сдавал"}</div></div>
         <label class="muted">Теория <select class="tr-th">${theoryOpts.map(o => `<option ${o === theoryDefault ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
-        <label class="muted">Практика <select class="tr-pr">${["", "Сдал", "Не сдал"].map(o => `<option ${o === (inp.practice != null ? inp.practice : "Сдал") ? "selected" : ""}>${o}</option>`).join("")}</select></label>
+        <label class="muted">Практика <select class="tr-pr" ${inp.prManual ? 'data-manual="1"' : ""}>${["", "Сдал", "Не сдал"].map(o => `<option ${o === (inp.practice != null ? inp.practice : "Сдал") ? "selected" : ""}>${o}</option>`).join("")}</select></label>
       </div>
-      <details ${inp.open ? "open" : ""}><summary class="muted" style="cursor:pointer;margin-top:6px">Чек-лист практического вождения</summary>
-        <div class="chk-grid">${chk.map(c => `<label><input type="checkbox" data-item="${esc(c.item)}" ${c.ok ? "checked" : ""}>${esc(c.item)}</label>`).join("")}</div>
+      <details ${inp.open ? "open" : ""}><summary style="cursor:pointer;margin-top:6px"><span class="muted">Оценка практического вождения</span> <span class="pe-sum">${sc && sc.total !== "-" ? practiceSummaryHTML(sc) : `<span class="muted">· не заполнена</span>`}</span></summary>
+        ${PRACTICE_SECTIONS.map((sec, si) => `<div class="pe-sec">
+          <div class="pe-sec-h"><span>${si + 1}. ${esc(sec.name)}</span><button type="button" class="btn ghost sm" data-pe-all="${si + 1}">Все — Да</button></div>
+          ${chk.filter(c => Number(c.sec) === si + 1).map(c => `<div class="pe-row" data-sec="${si + 1}" data-item="${esc(c.item)}" data-v="${esc(c.v || "")}">
+            <span class="t">${esc(c.item)}</span>
+            <span class="pe-opts">${[["1", "Да", "y"], ["0", "Нет", "n"], ["-", "Н/Д", "na"]].map(([v, l, k]) => `<button type="button" class="pe-btn ${k} ${c.v === v ? "on" : ""}" data-v="${v}">${l}</button>`).join("")}</span>
+          </div>`).join("")}
+        </div>`).join("")}
+        <div class="muted" style="margin-top:6px;font-size:11px">Балл раздела по доле «Да»: от 85% — 5, от 75% — 4, от 65% — 3, от 55% — 2, ниже — 1. «Практика» ставится сама: «Сдал», если каждый раздел не ниже 3 (можно поменять вручную).</div>
       </details>
     </div>`;
   }).join("");
+  box.querySelectorAll(".tr-emp").forEach(wirePracticeEval);
+}
+
+function wirePracticeEval(row) {
+  const pr = row.querySelector(".tr-pr");
+  pr.addEventListener("change", () => { pr.dataset.manual = "1"; });
+  const refresh = () => {
+    const chk = Array.from(row.querySelectorAll(".pe-row")).map(r => ({ sec: Number(r.dataset.sec), item: r.dataset.item, v: r.dataset.v || "" }));
+    const sc = practiceScores(chk);
+    row.querySelector(".pe-sum").innerHTML = sc && sc.total !== "-" ? practiceSummaryHTML(sc) : `<span class="muted">· не заполнена</span>`;
+    const vd = practiceVerdict(sc);
+    if (vd && pr.dataset.manual !== "1") pr.value = vd;
+  };
+  const setV = (r, v) => {
+    r.dataset.v = v;
+    r.querySelectorAll(".pe-btn").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  };
+  row.querySelectorAll(".pe-row").forEach(r => r.querySelectorAll(".pe-btn").forEach(b => b.addEventListener("click", () => {
+    setV(r, r.dataset.v === b.dataset.v ? "" : b.dataset.v); refresh();
+  })));
+  row.querySelectorAll("[data-pe-all]").forEach(b => b.addEventListener("click", () => {
+    row.querySelectorAll(`.pe-row[data-sec="${b.dataset.peAll}"]`).forEach(r => setV(r, "1")); refresh();
+  }));
+}
+
+// Сохранённая оценка практики — для просмотра в записи обучения
+function practiceViewHTML(json) {
+  const chk = parseChecklist(json);
+  if (!chk.length) return "";
+  const sc = practiceScores(chk);
+  const mark = v => v === "1" ? `<span class="pe-mark" style="color:#166534">Да</span>` : v === "0" ? `<span class="pe-mark" style="color:#991B1B">Нет</span>` :
+    v === "-" ? `<span class="pe-mark muted">Н/Д</span>` : `<span class="pe-mark muted">—</span>`;
+  if (!sc) return `<div class="sect">Чек-лист практики (старая форма)</div>` +
+    chk.map(c => `<div class="pe-row"><span class="t">${esc(c.item)}</span>${c.ok ? `<span class="pe-mark" style="color:#166534">✓</span>` : `<span class="pe-mark" style="color:#991B1B">✗</span>`}</div>`).join("");
+  return `<div class="sect">Оценка практического вождения</div><div style="margin-bottom:4px">${practiceSummaryHTML(sc)}</div>` +
+    PRACTICE_SECTIONS.map((s, i) => `<div class="pe-sec"><div class="pe-sec-h"><span>${i + 1}. ${esc(s.name)}</span><span>${sc.secs[i]}</span></div>` +
+      chk.filter(c => Number(c.sec) === i + 1).map(c => `<div class="pe-row"><span class="t">${esc(c.item)}</span>${mark(c.v)}</div>`).join("") + `</div>`).join("");
 }
 
 async function saveTraining() {
@@ -1100,6 +1217,7 @@ function editTraining(id) {
       ${fld("№ удостоверения", "etCert", t.certNo)}
       ${fld("Действует до", "etValid", t.validUntil, "date")}
     </div>
+    ${practiceViewHTML(t.practiceChecklist)}
 
     <div class="fld" style="margin-top:10px"><label>Примечание</label><input type="text" id="etNote" value="${esc(t.note)}"></div>
     <div class="modal-actions">
