@@ -126,6 +126,43 @@ var BP = (function () {
     return h.done ? "ok" : "todo";
   }
 
+  // ── сравнение нового CSV с загруженным проектом ──────────────────
+  // res — ответ getDrillPlan (прежний проект + факт), holes — скважины нового CSV.
+  // Факт привязан к проекту только номером скважины, поэтому отдельно собираются скважины с фактом, которые
+  // новый проект убирает (lost) или у которых номер перешёл к другой точке (renum: на прежнем месте стоит другой номер).
+  var NEAR = 0.5;   // м: в этом радиусе от прежнего устья считаем, что это та же точка
+  var DIFF_FIELDS = [["rlStart", "отметка устья"], ["eastEnd", "забой, восток"], ["northEnd", "забой, север"], ["rlEnd", "отметка забоя"],
+    ["dip", "угол"], ["azimuth", "азимут"], ["depth", "глубина"], ["diameter", "диаметр"], ["subdrill", "перебур по проекту"], ["deviation", "отклонение от вертикали"]];
+  function diffPlan(res, holes) {
+    var old = (res && res.holes) || [], extra = (res && res.extra) || [], was = {}, now = {};
+    var D = { added: [], removed: [], changed: [], moved: 0, same: 0, lost: [], renum: [], factMoved: [], matched: [] };
+    function dist(a, b) { var x = num(a.eastStart) - num(b.eastStart), y = num(a.northStart) - num(b.northStart); return Math.sqrt(x * x + y * y); }
+    old.forEach(function (h) { was[String(h.hole)] = h; });
+    holes.forEach(function (h) { now[String(h.hole)] = h; });
+    old.forEach(function (o) {
+      var key = String(o.hole), n = now[key], fact = !!(o.done || o.replacedBy), shift = n ? r2(dist(o, n)) : 0;
+      if (!n) D.removed.push(key);
+      else {
+        var fields = [];
+        DIFF_FIELDS.forEach(function (f) { if (Math.abs(num(o[f[0]]) - num(n[f[0]])) > 0.005) fields.push({ name: f[1], from: num(o[f[0]]), to: num(n[f[0]]) }); });
+        var xy = Math.abs(num(o.eastStart) - num(n.eastStart)) > 0.005 || Math.abs(num(o.northStart) - num(n.northStart)) > 0.005;
+        if (xy) D.moved++;
+        if (xy || fields.length) D.changed.push({ hole: key, from: o, to: n, xy: xy, shift: shift, fields: fields, fact: fact }); else D.same++;
+      }
+      if (!fact || (n && shift <= NEAR)) return;
+      var best = null, bd = NEAR;
+      holes.forEach(function (h) { if (String(h.hole) === key) return; var d = dist(o, h); if (d <= bd) { bd = d; best = h; } });
+      if (best) D.renum.push({ hole: key, at: String(best.hole), kept: !!n });
+      else if (!n) D.lost.push(key);
+      else D.factMoved.push({ hole: key, shift: shift });
+    });
+    holes.forEach(function (h) { if (!was[String(h.hole)]) D.added.push(String(h.hole)); });
+    extra.forEach(function (x) { if (now[String(x.n)]) D.matched.push(String(x.n)); });
+    D.equal = !D.added.length && !D.removed.length && !D.changed.length;
+    D.risk = D.lost.length + D.renum.length > 0;
+    return D;
+  }
+
   // ── статистика блока ─────────────────────────────────────────────
   // res — ответ getDrillPlan. today — "ГГГГ-ММ-ДД" для прогноза.
   // Процент выполнения считается по ПРОЕКТНЫМ метрам пробуренных скважин, чтобы перебур и отклонение глубины
@@ -215,6 +252,6 @@ var BP = (function () {
     return out + "</svg>";
   }
 
-  return { parsePlanCsv: parsePlanCsv, assignRows: assignRows, rowSummary: rowSummary, statusOf: statusOf, planStats: planStats, planSvg: planSvg, isIncl: isIncl, COLORS: COLORS };
+  return { parsePlanCsv: parsePlanCsv, assignRows: assignRows, rowSummary: rowSummary, statusOf: statusOf, diffPlan: diffPlan, planStats: planStats, planSvg: planSvg, isIncl: isIncl, COLORS: COLORS };
 })();
 if (typeof module !== "undefined") module.exports = BP;
