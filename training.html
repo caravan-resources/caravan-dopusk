@@ -125,6 +125,13 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     grid-template-columns:none;
     gap:0; padding:10mm;
   }
+  #printArea.permit-sheet {
+    display:block !important;
+    grid-template-columns:none;
+    gap:0; padding:0;
+  }
+  #printArea.permit-sheet .permit-page { break-after:page; break-inside:avoid; }
+  #printArea.permit-sheet .permit-page:last-child { break-after:auto; }
   @page { size:A4 portrait; margin:0; }
 }
 </style>
@@ -168,6 +175,7 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     <button id="navPrint" onclick="showScreen('print')">🖨 Допуски</button>
     <button id="navCertPrint" onclick="showScreen('certPrint')">🎓 Удостоверения</button>
     <button id="navRoster" onclick="showScreen('roster')">📋 Ростер</button>
+    <button id="navPermit" onclick="showScreen('permit')">📝 Допуск к работе</button>
   </div>
 
   <div class="wrap">
@@ -1071,6 +1079,76 @@ td { padding:8px; border-bottom:1px solid var(--border); }
           Сам список (кто «в базе», кто «вручную») используется позже — при загрузке скана в «Архиве».</div>
       </div>
     </div>
+
+    <!-- ══ ДОПУСК К САМОСТОЯТЕЛЬНОЙ РАБОТЕ ══ -->
+    <div id="screenPermit" class="screen">
+      <div class="panel">
+        <div class="panel-title">
+          📝 Допуск к самостоятельной работе
+          <button class="btn-ghost" style="width:auto;padding:8px 14px" onclick="fillPermitFromRoster()">📋 Взять данные из ростера</button>
+        </div>
+        <div class="hint" style="margin-bottom:12px">
+          На каждого обучаемого печатается отдельный лист А4 с тремя подписями: инструктор,
+          начальник участка и сотрудник. В базу бланк ничего не записывает.
+          Участок — по переключателю вверху страницы.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+          <div class="field" style="margin-bottom:0">
+            <label>Специальность обучения</label>
+            <input type="text" id="permitSpecialty" list="permitCourseList" placeholder="Выберите курс или впишите">
+            <datalist id="permitCourseList"></datalist>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Оборудование (модели)</label>
+            <input type="text" id="permitEquipment" placeholder="Например: Caterpillar 777D, 785C">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Добавить модель из реестра техники</label>
+            <select id="permitModelSelect" onchange="addPermitModel(this)"><option value="">— выберите модель —</option></select>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Инструктор по обучению</label>
+            <input type="text" id="permitInstructor" list="permitInstructorList" onfocus="renderPermitDatalists()" placeholder="Фамилия Имя Отчество">
+            <datalist id="permitInstructorList"></datalist>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Начальник участка (необяз.)</label>
+            <input type="text" id="permitChief" list="permitChiefList" placeholder="Пусто — впишет от руки">
+            <datalist id="permitChiefList"></datalist>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Дата подписания (необяз.)</label>
+            <input type="date" id="permitDate">
+          </div>
+          <div class="field" style="margin-bottom:0;grid-column:1/-1">
+            <label>Вид допуска</label>
+            <select id="permitLevel"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel no-print">
+        <div class="panel-title">Обучаемые</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <input type="text" id="permitEmpInput" list="planEmpList" placeholder="Начните вводить имя сотрудника..." style="flex:1;min-width:220px"
+            onkeydown="if(event.key==='Enter')addPermitEmpFromInput()">
+          <button class="btn-ghost" style="width:auto;padding:8px 14px" onclick="addPermitEmpFromInput()">➕ Добавить</button>
+          <button class="btn-ghost" style="width:auto;padding:8px 14px" onclick="clearPermitRows()">Очистить список</button>
+        </div>
+        <div id="permitRowsList"><div class="hint">Список пуст — добавьте сотрудников выше или возьмите данные из ростера.</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          Печать
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-gold" style="width:auto;padding:8px 16px" onclick="printPermits()">🖨 Печать / PDF</button>
+            <button class="btn-ghost" style="width:auto;padding:8px 16px" onclick="downloadPermits(this)">⬇ Скачать PDF</button>
+          </div>
+        </div>
+        <div class="hint">Незаполненные дата и вид допуска остаются на бланке пустыми — их вписывают от руки при подписании.</div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1119,7 +1197,7 @@ function logout() {
 }
 
 function showScreen(name) {
-  ["plan","history","catalog","group","eval","timing","archive","requirements","print","certPrint","roster","import","testResults","access","trainingPlan"].forEach(s => {
+  ["plan","history","catalog","group","eval","timing","archive","requirements","print","certPrint","roster","permit","import","testResults","access","trainingPlan"].forEach(s => {
     document.getElementById("screen"+s.charAt(0).toUpperCase()+s.slice(1)).classList.remove("active");
     document.getElementById("nav"+s.charAt(0).toUpperCase()+s.slice(1)).classList.remove("active");
   });
@@ -1216,6 +1294,7 @@ function renderAll() {
   renderDrivingPrintSelect();
   renderCertPrintSelect("profession");
   renderRosterRows();
+  renderPermitDatalists();
 }
 
 function renderSiteSwitch() {
@@ -5677,6 +5756,223 @@ function printRoster() {
   document.body.appendChild(area);
   area.style.cssText = "";
   requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+}
+
+// ══════════════════════════════════════════════════════════
+// ДОПУСК К САМОСТОЯТЕЛЬНОЙ РАБОТЕ — бланк на подпись, один лист А4 на
+// человека: инструктор, начальник участка, сотрудник. Как и ростер, в базу
+// ничего не пишет. Печать и скачивание PDF берут одну и ту же разметку
+// из permitPageHTML(), поэтому разойтись не могут.
+// ══════════════════════════════════════════════════════════
+const PERMIT_LEVELS = [
+  "Допускается к стажировке под наблюдением опытного наставника",
+  "Допускается к самостоятельной стажировке под наблюдением начальника участка",
+  "Допускается к самостоятельной работе под наблюдением начальника участка",
+];
+const MONTHS_GEN = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+let PERMIT_ROWS = [];
+
+document.getElementById("permitLevel").innerHTML =
+  `<option value="">Не отмечать — отметят от руки</option>` +
+  PERMIT_LEVELS.map((t, i) => `<option value="${i}">${escapeHtml(t)}</option>`).join("");
+
+function renderPermitDatalists() {
+  const opts = list => [...new Set(list.map(v => String(v || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b)).map(v => `<option value="${escapeHtml(v)}">`).join("");
+  document.getElementById("permitCourseList").innerHTML = opts(DATA.courseCatalog || []);
+  document.getElementById("permitInstructorList").innerHTML = opts(DATA.evaluationInstructors || []);
+  document.getElementById("permitChiefList").innerHTML = opts((DATA.employees || [])
+    .filter(e => /начальник\s+(\S+\s+)?участка/i.test(e.position || "")).map(e => e.name));
+  const models = [...new Set((DATA.equipment || []).map(e => String(e.model || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  document.getElementById("permitModelSelect").innerHTML = `<option value="">— выберите модель —</option>` +
+    models.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+}
+
+function addPermitModel(sel) {
+  const input = document.getElementById("permitEquipment");
+  const have = input.value.split(",").map(v => v.trim()).filter(Boolean);
+  if (sel.value && !have.includes(sel.value)) have.push(sel.value);
+  input.value = have.join(", ");
+  sel.value = "";
+}
+
+function renderPermitRows() {
+  const el = document.getElementById("permitRowsList");
+  if (!PERMIT_ROWS.length) {
+    el.innerHTML = `<div class="hint">Список пуст — добавьте сотрудников выше или возьмите данные из ростера.</div>`;
+    return;
+  }
+  const cell = (r, i, f, ph) => `<td><input type="text" value="${escapeHtml(r[f])}" placeholder="${ph}"
+    oninput="PERMIT_ROWS[${i}].${f}=this.value" style="width:100%"></td>`;
+  el.innerHTML = `<div style="overflow-x:auto"><table style="min-width:760px">
+    <thead><tr><th style="width:36px">№</th><th>ФИО</th><th>Должность</th><th>Департамент</th><th>Оборудование</th><th style="width:36px"></th></tr></thead>
+    <tbody>${PERMIT_ROWS.map((r, i) => `<tr><td>${i + 1}</td>
+      ${cell(r, i, "name", "")}${cell(r, i, "position", "")}${cell(r, i, "department", "")}${cell(r, i, "equipment", "Как указано выше")}
+      <td><button class="btn-ghost" style="width:auto;padding:4px 10px" onclick="removePermitRow(${i})">✕</button></td></tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+function addPermitRow(r) {
+  const same = x => r.empId ? String(x.empId) === String(r.empId) : x.name.trim() === r.name.trim();
+  if (PERMIT_ROWS.some(same)) return false;
+  PERMIT_ROWS.push({ name: r.name, position: r.position || "", department: r.department || "", equipment: "", empId: r.empId || null });
+  return true;
+}
+
+function addPermitEmpFromInput() {
+  const input = document.getElementById("permitEmpInput");
+  const raw = input.value.trim();
+  if (!raw) return;
+  const emp = empById(empIdFromInput(raw));
+  const added = addPermitRow(emp
+    ? { name: emp.name, position: emp.position, department: emp.department, empId: emp.id }
+    : { name: raw.replace(/\s*\[[^\]]*\]\s*$/, "").trim() });
+  if (!added) { alert("Этот сотрудник уже в списке"); return; }
+  input.value = "";
+  renderPermitRows();
+}
+
+function removePermitRow(i) {
+  PERMIT_ROWS.splice(i, 1);
+  renderPermitRows();
+}
+
+function clearPermitRows() {
+  if (PERMIT_ROWS.length && !confirm("Очистить весь список?")) return;
+  PERMIT_ROWS = [];
+  renderPermitRows();
+}
+
+// Курс и инструктор из ростера заменяют то, что стоит в форме (если в
+// ростере они указаны), люди добавляются к списку без повторов.
+function fillPermitFromRoster() {
+  const rows = ROSTER_ROWS.filter(r => r.name.trim());
+  if (!rows.length) { alert("Во вкладке «Ростер» нет обучаемых"); return; }
+  const course = document.getElementById("rosterCourseSelect").value;
+  const instructor = document.getElementById("rosterInstructor").value.trim();
+  if (course) document.getElementById("permitSpecialty").value = course;
+  if (instructor) document.getElementById("permitInstructor").value = instructor;
+  rows.forEach(addPermitRow);
+  renderPermitRows();
+}
+
+function permitPageHTML(r, f) {
+  const line = (label, value) => `<div style="margin-bottom:3.5mm"><b>${label}:</b> ${escapeHtml(value) || "_".repeat(40)}</div>`;
+  const m = f.dateIso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dateLine = m
+    ? `«${m[3]}» ${MONTHS_GEN[Number(m[2]) - 1]} ${m[1]} года`
+    : `«______» ____________________ ${new Date().getFullYear()} года`;
+  const sign = (role, name) => `
+    <div style="margin-top:11mm;break-inside:avoid">
+      <div style="display:flex;align-items:flex-end">
+        <div style="width:48mm;font-weight:700">${role}</div>
+        <div style="width:76mm;border-bottom:1px solid #111;text-align:center;padding-bottom:1mm;min-height:6mm">${escapeHtml(name)}</div>
+        <div style="width:6mm"></div>
+        <div style="width:40mm;border-bottom:1px solid #111;min-height:6mm"></div>
+      </div>
+      <div style="display:flex;font-size:11px;color:#444;padding-top:1mm">
+        <div style="width:48mm"></div>
+        <div style="width:76mm;text-align:center">Ф.И.О. (полностью)</div>
+        <div style="width:6mm"></div>
+        <div style="width:40mm;text-align:center">подпись</div>
+      </div>
+      <div style="margin-top:3mm">${dateLine}</div>
+    </div>`;
+  const td = "border:1px solid #333;padding:2.5mm 3mm;color:#111;";
+  const mark = (i, yes) => f.level === "" ? "" : ((Number(f.level) === i) === yes ? "✓" : "");
+  return `
+    <div class="permit-page" style="width:210mm;min-height:296mm;padding:15mm 20mm;box-sizing:border-box;background:#fff;font-family:Arial,sans-serif;font-size:14px;color:#111">
+      <div style="display:flex;align-items:center;margin-bottom:12mm;border-bottom:2px solid #0B1A35;padding-bottom:10px">
+        <div style="background:#0B1A35;padding:3mm 4mm;border-radius:2mm;margin-right:12px">
+          <img src="${CR_LOGO_SRC}" style="height:12mm;width:auto;display:block">
+        </div>
+        <div style="font-size:15px;font-weight:800;color:#0B1A35">CARAVAN RESOURCES</div>
+      </div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-bottom:10mm">Допуск к самостоятельной работе</div>
+      ${line("Ф.И.О.", r.name.trim())}
+      ${line("Участок", f.site)}
+      ${line("Департамент", r.department.trim())}
+      ${line("Должность / профессия", r.position.trim())}
+      ${line("Специальность обучения", f.specialty)}
+      ${line("Оборудование", r.equipment.trim() || f.equipment)}
+      <div style="text-align:center;font-size:16px;font-weight:700;margin:9mm 0 4mm">Степень готовности</div>
+      <table style="width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed">
+        <colgroup><col><col style="width:16mm"><col style="width:16mm"></colgroup>
+        <tr>${["Вид допуска", "ДА", "НЕТ"].map(h => `<td style="${td}text-align:center;font-weight:700">${h}</td>`).join("")}</tr>
+        ${PERMIT_LEVELS.map((t, i) => `<tr><td style="${td}">${t}</td>
+          <td style="${td}text-align:center;font-weight:700">${mark(i, true)}</td>
+          <td style="${td}text-align:center;font-weight:700">${mark(i, false)}</td></tr>`).join("")}
+      </table>
+      ${sign("Инструктор по обучению", f.instructor)}
+      ${sign("Начальник участка", f.chief)}
+      ${sign("Сотрудник", r.name.trim())}
+    </div>`;
+}
+
+// Проверяет форму и возвращает готовые листы (или null, если чего-то не хватает)
+function buildPermitPages() {
+  const val = id => document.getElementById(id).value.trim();
+  const f = {
+    site: CURRENT_SITE, specialty: val("permitSpecialty"), equipment: val("permitEquipment"),
+    instructor: val("permitInstructor"), chief: val("permitChief"),
+    dateIso: val("permitDate"), level: val("permitLevel"),
+  };
+  const rows = PERMIT_ROWS.filter(r => r.name.trim());
+  if (!f.specialty) { alert("Укажите специальность обучения"); return null; }
+  if (!f.instructor) { alert("Укажите ФИО инструктора"); return null; }
+  if (!rows.length) { alert("Добавьте хотя бы одного обучаемого"); return null; }
+  return rows.map(r => permitPageHTML(r, f));
+}
+
+async function printPermits() {
+  const pages = buildPermitPages();
+  if (!pages) return;
+  let area = document.getElementById("printArea");
+  if (area) area.remove();
+  area = document.createElement("div");
+  area.id = "printArea";
+  area.className = "permit-sheet";
+  area.style.cssText = "display:none"; // на экране не нужен, на печати вид задаёт @media print
+  area.innerHTML = pages.join("");
+  document.body.appendChild(area);
+  await waitImagesLoaded(area);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  window.print();
+}
+
+async function downloadPermits(btn) {
+  const pages = buildPermitPages();
+  if (!pages) return;
+  if (typeof html2canvas === "undefined" || typeof window.jspdf === "undefined") {
+    alert("Не удалось загрузить библиотеку для PDF. Проверьте интернет и попробуйте снова.");
+    return;
+  }
+  const origText = btn.textContent;
+  btn.disabled = true;
+  const area = document.createElement("div");
+  area.style.cssText = "position:fixed;left:-9999px;top:0;width:210mm;background:#fff";
+  document.body.appendChild(area);
+  try {
+    const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    for (let p = 0; p < pages.length; p++) {
+      btn.textContent = `Готовлю PDF... (${p + 1}/${pages.length})`;
+      area.innerHTML = pages[p];
+      await waitImagesLoaded(area);
+      const canvas = await html2canvas(area, { scale: 2, backgroundColor: "#ffffff" });
+      // Обычно лист ровно А4; если длинный текст его удлинил — ужимаем целиком, чтобы подписи не отрезало
+      const k = Math.min(1, 297 / (canvas.height / canvas.width * 210));
+      if (p > 0) pdf.addPage();
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", (210 - 210 * k) / 2, 0, 210 * k, canvas.height / canvas.width * 210 * k);
+    }
+    pdf.save("Допуск к самостоятельной работе.pdf");
+  } catch (err) {
+    alert("Не получилось собрать PDF: " + err.message + ". Попробуйте ещё раз или воспользуйтесь печатью.");
+  } finally {
+    area.remove();
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
 }
 
 </script>
