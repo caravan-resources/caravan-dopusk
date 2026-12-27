@@ -135,7 +135,10 @@ async function sendTrack() {
       body: JSON.stringify({ action: "uploadGpsTrack", label: "тест", points }),
     });
     const val = await res.json();
-    if (val.ok) {
+    if (val.disabled) {
+      document.getElementById("status").textContent = "Запись GPS на сервере остановлена, точки не отправлены и остались в телефоне.";
+      sendBtn.disabled = false;
+    } else if (val.ok) {
       document.getElementById("status").textContent = `Отправлено ${val.inserted} точек. Можно чистить и катать заново.`;
       points = [];
       save();
