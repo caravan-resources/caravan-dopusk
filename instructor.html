@@ -3393,6 +3393,13 @@ function competencyGap(emp) {
       .map(r => r.testId)
       .filter(Boolean)
   );
+  // Тесты по самосвалам обновлены 27.12.2026. Сданный прежний тест
+  // засчитывается за новый по той же машине: t9 → t13 (SANY SKT115S),
+  // t4 → t14 (Tonly DTH145). Сами результаты в базе не меняются.
+  const TEST_REPLACED_BY = { t9: "t13", t4: "t14" };
+  Object.keys(TEST_REPLACED_BY).forEach(oldId => {
+    if (passedTestIds.has(oldId)) passedTestIds.add(TEST_REPLACED_BY[oldId]);
+  });
   const testsRequired = req.requiredTests || [];
   const testsDone    = testsRequired.filter(t => passedTestIds.has(t));
   const testsMissing = testsRequired.filter(t => !passedTestIds.has(t));
