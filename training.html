@@ -5537,8 +5537,9 @@ const CERT_PETROVICH = (typeof petrovich === "function") ? petrovich : null;
 
 // ══════════════════════════════════════════════════════
 // Удостоверение по профессии — книжка, разворот 200×70 мм (две страницы
-// 100×70). Стр. 1: решение комиссии связным текстом и фото.
-// Стр. 2: оборудование, сроки, часы, председатель, М.П., примечание.
+// 100×70). Стр. 1: решение комиссии связным текстом (ФИО, квалификация,
+// оборудование, протокол) и фото. Стр. 2: курс, сроки, часы, председатель,
+// М.П., примечание.
 // Данные: лист «Обучение» + колонки решения комиссии (certNo, profession,
 // fio, fioDative, equipment, dateFrom, dateTo, hoursTheory, hoursPractice,
 // protocolNo, protocolDate). Дата выдачи — дата протокола комиссии.
@@ -5647,18 +5648,19 @@ function bookletHTML(t) {
     ${head(`<img src="${CR_LOGO_SRC}" style="height:10mm;width:auto;flex-shrink:0;object-fit:contain">
       <div style="text-align:right">
         <div style="font-size:7.5pt;font-weight:700;color:#F7941D">№ ${val(t.certNo, "ПР-____-____")}</div>
-        <div style="font-size:9.5pt;font-weight:700;color:#F5C242;line-height:1.15;white-space:nowrap">Удостоверение по профессии</div>
+        <div style="font-size:9.5pt;font-weight:700;color:#F5C242;line-height:1.15;white-space:nowrap">Удостоверение</div>
         <div style="font-size:5pt;color:rgba(255,255,255,.6);letter-spacing:.05em">КУӘЛІК</div>
       </div>`)}
     <div style="margin-left:1.5mm;background:#EEF2F7;height:5mm;display:flex;align-items:center;justify-content:center;
       font-size:6.5pt;font-weight:700;color:#0B1A35">ТОО «Saryarka Resources Capital»</div>
     <div style="display:flex;margin-left:1.5mm;height:37mm">
       <div style="width:27mm;height:34mm;margin:2mm 0 0 3mm;overflow:hidden;border:.25mm solid #E2E8F0;flex-shrink:0">${photoBlock}</div>
-      <div style="flex:1;min-width:0;padding:2.5mm 3.5mm 0 4mm;display:flex;flex-direction:column;gap:1mm;overflow:hidden">
+      <div style="flex:1;min-width:0;padding:2mm 3.5mm 0 4mm;display:flex;flex-direction:column;gap:.8mm;overflow:hidden">
         ${cap("Решением квалификационной комиссии")}
         <div style="font-size:8.5pt;font-weight:700;color:#0B1A35;text-transform:uppercase;line-height:1.12;max-height:10mm;overflow:hidden">${val(certFioDat(t), "____________________")}</div>
         ${cap("присвоена квалификация")}
         <div style="font-size:8pt;font-weight:700;color:#0C2A5B;line-height:1.15;max-height:9.5mm;overflow:hidden">${val(certProfession(t), "____________________")}</div>
+        <div style="font-size:6.5pt;color:#0B1A35;line-height:1.2;max-height:5.5mm;overflow:hidden">Оборудование: <b>${val(t.equipment, "____________")}</b></div>
         <div style="font-size:6.5pt;color:#0B1A35;margin-top:.5mm">Протокол № <b>${val(t.protocolNo, "____")}</b> от <b>${d(t.protocolDate, line)}</b></div>
       </div>
     </div>
@@ -5672,8 +5674,12 @@ function bookletHTML(t) {
   const right = `<div style="${page}">${stripe}
     ${head("")}
     <div style="margin-left:1.5mm;padding:2mm 4mm 0 4mm;display:flex;flex-direction:column">
-      ${row("Оборудование (модель)", val(t.equipment, ""))}
-      ${row("Обучение", `с ${d(t.dateFrom, line)} по ${d(t.dateTo, line)}`)}
+      <div style="border-bottom:.25mm solid #C8CDD6;height:11mm;padding-bottom:.6mm;overflow:hidden;box-sizing:border-box;
+        display:flex;flex-direction:column;justify-content:flex-end">
+        <span style="font-size:5pt;font-weight:700;color:#6B7686;text-transform:uppercase;letter-spacing:.03em">Обучение по курсу</span>
+        <span style="font-size:7.5pt;font-weight:700;color:#0B1A35;line-height:1.2;max-height:6.5mm;overflow:hidden">${val(t.course, "")}</span>
+      </div>
+      ${row("Сроки обучения", `с ${d(t.dateFrom, line)} по ${d(t.dateTo, line)}`)}
       ${row("Часы обучения", hours)}
       <div style="display:flex;align-items:flex-end;height:13mm;gap:3mm">
         <div style="flex:1;border-bottom:.25mm solid #C8CDD6;font-size:5pt;font-weight:700;color:#6B7686;
