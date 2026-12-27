@@ -828,6 +828,39 @@ td { padding:8px; border-bottom:1px solid var(--border); }
       </div>
 
       <div class="panel">
+        <div class="panel-title">📝 Прикрепить подписанный допуск к работе</div>
+        <div class="hint" style="margin-bottom:12px">
+          Для бланков, напечатанных во вкладке «📝 Допуск к работе»: один файл — один сотрудник.
+          Скан сохранится на Google Диске и привяжется к сотруднику. Участок — по переключателю
+          вверху страницы. После загрузки специальность и дата остаются, чтобы быстро внести
+          допуски всей группы.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px">
+          <div class="field" style="margin-bottom:0">
+            <label>Сотрудник</label>
+            <input type="text" id="archivePermitEmp" list="planEmpList" placeholder="Начните вводить имя...">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Специальность обучения</label>
+            <input type="text" id="archivePermitSpecialty" list="permitCourseList" placeholder="Выберите курс или впишите">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Дата допуска</label>
+            <input type="date" id="archivePermitDate">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>Примечание (необязательно)</label>
+            <input type="text" id="archivePermitNote" placeholder="Например: CAT 777D, стажировка">
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label class="btn btn-ghost" style="cursor:pointer" for="archivePermitFile">📝 Выбрать файл (фото или PDF)</label>
+          <input type="file" id="archivePermitFile" accept="image/*,application/pdf" style="display:none" onchange="submitPermitUpload(this)">
+          <span id="archivePermitUploadStatus" style="font-size:12px;color:var(--gray)"></span>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-title">📎 Прикрепить протокол экзамена</div>
         <div class="hint" style="margin-bottom:12px">
           Скан/фото протокола сохранится на Google Диске и привяжется к выбранному тесту —
@@ -859,13 +892,14 @@ td { padding:8px; border-bottom:1px solid var(--border); }
       </div>
 
       <div class="panel">
-        <div class="panel-title">🗂 Архив ростеров и протоколов</div>
+        <div class="panel-title">🗂 Архив ростеров, допусков и протоколов</div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;margin-bottom:14px">
           <div class="field" style="margin-bottom:0">
             <label>Тип</label>
             <select id="archiveFilterType" onchange="renderArchiveList()">
               <option value="">Все</option>
               <option value="ростер">Ростер</option>
+              <option value="допуск к работе">Допуск к работе</option>
               <option value="протокол экзамена">Протокол экзамена</option>
             </select>
           </div>
@@ -1089,7 +1123,8 @@ td { padding:8px; border-bottom:1px solid var(--border); }
         </div>
         <div class="hint" style="margin-bottom:12px">
           На каждого обучаемого печатается отдельный лист А4 с тремя подписями: инструктор,
-          начальник участка и сотрудник. В базу бланк ничего не записывает.
+          начальник участка и сотрудник. В базу бланк ничего не записывает;
+          подписанный скан прикрепите во вкладке «🗂 Архив».
           Участок — по переключателю вверху страницы.
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
@@ -1818,6 +1853,55 @@ async function submitRosterUpload(input) {
   }
 }
 
+// Подписанный «Допуск к самостоятельной работе»: один скан на сотрудника.
+// ФИО идёт в title и имя файла — по ним ищет поиск архива; linkedIds = empId.
+async function submitPermitUpload(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const empEl = document.getElementById("archivePermitEmp");
+  const noteEl = document.getElementById("archivePermitNote");
+  const statusEl = document.getElementById("archivePermitUploadStatus");
+  const raw = empEl.value.trim();
+  const specialty = document.getElementById("archivePermitSpecialty").value.trim();
+  const dateRu = isoToRuLocal(document.getElementById("archivePermitDate").value);
+  const site = CURRENT_SITE;
+  const stop = msg => { alert(msg); input.value = ""; };
+  if (!raw) return stop("Сначала укажите сотрудника");
+  if (!specialty) return stop("Укажите специальность обучения");
+  if (!dateRu) return stop("Укажите дату допуска");
+  const emp = empById(empIdFromInput(raw));
+  const name = emp ? emp.name.trim() : raw.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
+  if (!emp && !confirm(`«${name}» не найден среди сотрудников участка ${site}. Сохранить допуск без привязки к карточке?`)) {
+    input.value = "";
+    return;
+  }
+  statusEl.textContent = "⏳ Загружаю...";
+  try {
+    const { base64, mimeType } = await prepareFileForUpload(file);
+    const res = await fetch(CFG.SHEET_URL, { method:"POST", body: JSON.stringify({
+      action: "uploadDocument",
+      image: base64, mimeType,
+      fileName: buildArchiveFileName("Допуск", `${name} ${specialty}`, dateRu, mimeType),
+      type: "допуск к работе",
+      title: `${name} — ${specialty}`,
+      date: dateRu,
+      site, note: noteEl.value.trim(),
+      linkedIds: emp ? String(emp.id) : "",
+    })});
+    const val = await res.json();
+    if (!val.ok) { statusEl.textContent = ""; alert("Не удалось загрузить: " + (val.error||"")); return; }
+    statusEl.textContent = `✓ Загружено: ${name}`;
+    empEl.value = "";
+    noteEl.value = "";
+    await loadAll(["archiveDocs"]);
+  } catch (e) {
+    statusEl.textContent = "";
+    alert("Ошибка: " + e.message);
+  } finally {
+    input.value = "";
+  }
+}
+
 async function submitProtocolUpload(input) {
   const file = input.files[0];
   if (!file) return;
@@ -1896,6 +1980,8 @@ function renderArchiveList() {
       ? `<span class="badge" style="background:var(--greenbg);color:var(--green)">Ростер</span>`
       : d.type === "протокол экзамена"
         ? `<span class="badge" style="background:#EEF2FF;color:#4338CA">Протокол</span>`
+      : d.type === "допуск к работе"
+        ? `<span class="badge" style="background:var(--yellowbg);color:var(--yellow)">Допуск</span>`
         : `<span class="badge" style="background:var(--light);color:var(--gray)">${escapeHtml(d.type||"—")}</span>`;
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
