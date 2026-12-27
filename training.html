@@ -5670,7 +5670,7 @@ function bookletHTML(t) {
 
   const hours = `теория ${val(t.hoursTheory, "___")} ч · практика ${val(t.hoursPractice, "___")} ч`;
   const right = `<div style="${page}">${stripe}
-    ${head(`<div style="width:100%;text-align:center;font-size:10pt;font-weight:700;color:#F5C242">Допуск к самостоятельной работе</div>`)}
+    ${head("")}
     <div style="margin-left:1.5mm;padding:2mm 4mm 0 4mm;display:flex;flex-direction:column">
       ${row("Оборудование (модель)", val(t.equipment, ""))}
       ${row("Обучение", `с ${d(t.dateFrom, line)} по ${d(t.dateTo, line)}`)}
