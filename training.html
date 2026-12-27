@@ -120,6 +120,10 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     print-color-adjust:exact;
   }
   .no-print { display:none !important; }
+  #printArea.booklet-sheet {
+    grid-template-columns:200mm;
+    gap:2mm; padding:4mm 5mm;
+  }
   #printArea.roster-sheet {
     display:block !important;
     grid-template-columns:none;
@@ -1022,7 +1026,7 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     <div id="screenCertPrint" class="screen">
       <div class="panel">
         <div class="panel-title">
-          Печать удостоверений по профессии (по 10 на лист А4)
+          Печать удостоверений по профессии (книжка 100×70 мм, по 4 разворота на лист А4)
           <div style="display:flex;gap:8px">
             <button class="btn-ghost" style="width:auto;padding:7px 12px" onclick="clearCertPrintSelect('profession')">Сбросить</button>
             <button class="btn-gold" style="width:auto;padding:7px 14px" onclick="printCertCards('profession')">🎓 Печать / PDF</button>
@@ -1040,9 +1044,31 @@ td { padding:8px; border-bottom:1px solid var(--border); }
       </div>
 
       <div class="panel no-print">
+        <div class="panel-title">Решение квалификационной комиссии для выбранных</div>
+        <div class="hint" style="margin-bottom:12px">
+          Заполните по протоколу и нажмите «Записать». Данные запишутся всем выбранным;
+          пустые поля уже заполненные значения не стирают. Номер удостоверения ПР-ГГГГ-NNN
+          присваивается автоматически при первой записи и больше не меняется.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">
+          <label style="font-size:12px">Оборудование (модель)<input type="text" id="certEquipment" placeholder="Hitachi EX1200"></label>
+          <label style="font-size:12px">Обучение с<input type="date" id="certDateFrom"></label>
+          <label style="font-size:12px">Обучение по<input type="date" id="certDateTo"></label>
+          <label style="font-size:12px">Теория, ч<input type="number" min="0" step="1" id="certHoursTheory"></label>
+          <label style="font-size:12px">Практика, ч<input type="number" min="0" step="1" id="certHoursPractice"></label>
+          <label style="font-size:12px">Протокол №<input type="text" id="certProtocolNo"></label>
+          <label style="font-size:12px">Дата протокола<input type="date" id="certProtocolDate"></label>
+        </div>
+        <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+          <button class="btn-gold" style="width:auto;padding:7px 14px" onclick="saveCertDetails(this)">Записать решение комиссии</button>
+          <span id="certSaveStatus" style="font-size:12px;color:var(--gray)"></span>
+        </div>
+      </div>
+
+      <div class="panel no-print">
         <div class="panel-title">Предпросмотр</div>
         <div id="certPrintPreviewProfession" style="background:#e5e7eb;padding:16px;border-radius:8px;display:flex;justify-content:center">
-          <div id="certPrintSheetProfession" style="width:210mm;background:#fff;padding:5mm;display:grid;grid-template-columns:85.6mm 85.6mm;gap:3mm;box-shadow:0 4px 20px rgba(0,0,0,.2)"></div>
+          <div id="certPrintSheetProfession" style="width:210mm;background:#fff;padding:4mm 5mm;display:grid;grid-template-columns:200mm;gap:2mm;box-sizing:border-box;box-shadow:0 4px 20px rgba(0,0,0,.2)"></div>
         </div>
       </div>
     </div>
@@ -4963,7 +4989,10 @@ async function resolvePhotosForCapture(area) {
 // renderPrintPreview), каждая страница — отдельный html2canvas-снимок.
 // Отдельный снимок на страницу, а не один длинный на всё — чтобы карточка
 // физически не могла разрезаться пополам между страницами PDF.
-async function downloadCardsAsPdf(cardsHtmlArray, filename, btn) {
+async function downloadCardsAsPdf(cardsHtmlArray, filename, btn, layout) {
+  // layout (необязательно): { perPage, columns, gap, padding } — для книжек
+  // удостоверений; без него раскладка прежняя: 10 карточек 85.6 мм в 2 колонки.
+  const L = Object.assign({ perPage: 10, columns: "85.6mm 85.6mm", gap: "3mm", padding: "5mm" }, layout || {});
   if (cardsHtmlArray.length === 0) { alert("Нечего скачивать — выборка пуста"); return; }
   if (typeof html2canvas === "undefined" || typeof window.jspdf === "undefined") {
     alert("Не удалось загрузить библиотеку для PDF. Проверьте интернет и попробуйте снова.");
@@ -4975,7 +5004,7 @@ async function downloadCardsAsPdf(cardsHtmlArray, filename, btn) {
   try {
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-    const CARDS_PER_PAGE = 10;
+    const CARDS_PER_PAGE = L.perPage;
     const pages = [];
     for (let i = 0; i < cardsHtmlArray.length; i += CARDS_PER_PAGE) {
       pages.push(cardsHtmlArray.slice(i, i + CARDS_PER_PAGE));
@@ -4986,7 +5015,7 @@ async function downloadCardsAsPdf(cardsHtmlArray, filename, btn) {
 
       const area = document.createElement("div");
       area.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff;" +
-        "display:grid;grid-template-columns:85.6mm 85.6mm;gap:3mm;padding:5mm;width:210mm;box-sizing:border-box;";
+        `display:grid;grid-template-columns:${L.columns};gap:${L.gap};padding:${L.padding};width:210mm;box-sizing:border-box;`;
       area.innerHTML = pages[p].join("");
       document.body.appendChild(area);
 
@@ -5262,7 +5291,8 @@ function certSelectItemHTML(t, sel, kind) {
       style="width:16px;height:16px;accent-color:#0EA5A0">
     <div>
       <div style="font-size:13px;font-weight:700;color:var(--navy)">${escapeHtml(t.empName||"—")}</div>
-      <div style="font-size:11px;color:var(--gray)">${t.course||"—"} · ${t.date||""}</div>
+      <div style="font-size:11px;color:var(--gray)">${t.course||"—"} · ${fmtDate(t.date)}</div>
+      <div style="font-size:11px;color:${t.certNo?"#0C8C88":"#B45309"}">${t.certNo ? escapeHtml(String(t.certNo)) : "нет решения комиссии"}</div>
     </div>
   </label>`;
 }
@@ -5289,16 +5319,15 @@ function renderCertPrintPreview(kind) {
   const selSet = certSelectedSet(kind);
   const pool = certPoolFor(kind);
   const selected = pool.filter(t => selSet.has(trainingKey(t)));
-  const empty = Math.max(0, 10 - selected.length);
+  const empty = Math.max(0, BOOKLETS_PER_PAGE - (selected.length % BOOKLETS_PER_PAGE || BOOKLETS_PER_PAGE));
   sheet.innerHTML = [
-    ...selected.map(t => certCardHTML(t)),
-    ...Array(empty).fill(`<div style="width:85.6mm;height:53.98mm;
-      border:1px dashed #E2E8F0;border-radius:3mm;
+    ...selected.map(t => bookletHTML(t)),
+    ...Array(empty).fill(`<div style="width:200mm;height:70mm;
+      border:1px dashed #E2E8F0;box-sizing:border-box;
       display:flex;align-items:center;justify-content:center">
       <span style="color:#CBD5E1;font-size:11px">пусто</span>
     </div>`)
   ].join("");
-  fitCardNames(sheet);
 }
 
 // Карточка удостоверения — тот же формат/размер, что и допуск.
@@ -5496,13 +5525,145 @@ function certCardHTML(t) {
   </div>`;
 }
 
+// ══════════════════════════════════════════════════════
+// Удостоверение по профессии — книжка, разворот 200×70 мм (две страницы
+// 100×70). Стиль карточек допуска: синяя шапка, логотип, оранжевая полоса.
+// Поля берутся из листа «Обучение»: course — профессия, date — дата выдачи,
+// остальное — колонки решения комиссии (certNo, equipment, dateFrom, dateTo,
+// hoursTheory, hoursPractice, protocolNo, protocolDate). Пустое поле
+// печатается линией, чтобы его можно было дописать от руки.
+// ══════════════════════════════════════════════════════
+const BOOKLETS_PER_PAGE = 4;
+
+function bookletHTML(t) {
+  const esc = v => escapeHtml(String(v == null ? "" : v));
+  const has = v => v !== undefined && v !== null && String(v).trim() !== "";
+  const val = (v, blank) => has(v) ? esc(v) : blank;
+  const d   = (v, blank) => has(v) ? esc(fmtDate(v)) : blank;
+  const parts = String(t.empName || "").trim().split(/\s+/);
+  const fam = parts[0] || "", nam = parts[1] || "", otc = parts.slice(2).join(" ");
+  const photoBlock = photoBlockHTML(findEmpPhoto(t));
+  const stripe = `<div style="position:absolute;left:0;top:0;bottom:0;width:1.5mm;
+    background:linear-gradient(180deg,#F7941D,#E07B0A 50%,#F7941D)"></div>`;
+  const head = inner => `<div style="background:linear-gradient(135deg,#0B1A35 0%,#1A3060 100%);
+    height:14mm;padding:0 3.5mm 0 4.5mm;display:flex;align-items:center;justify-content:space-between">${inner}</div>`;
+  const row = (label, value) => `<div style="display:flex;align-items:flex-end;gap:2mm;
+    border-bottom:.25mm solid #C8CDD6;height:6.2mm;padding-bottom:.6mm;overflow:hidden;box-sizing:border-box">
+    <span style="font-size:5pt;font-weight:700;color:#6B7686;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap">${label}</span>
+    <span style="font-size:7pt;font-weight:700;color:#0B1A35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${value}</span></div>`;
+  const page = "width:100mm;height:70mm;position:relative;overflow:hidden;background:#fff;box-sizing:border-box";
+  const line = "______";
+
+  const left = `<div style="${page};border-right:.2mm dashed #AAB4C3">${stripe}
+    ${head(`<img src="${CR_LOGO_SRC}" style="height:10mm;width:auto;flex-shrink:0;object-fit:contain">
+      <div style="text-align:right">
+        <div style="font-size:7.5pt;font-weight:700;color:#F7941D">№ ${val(t.certNo, "ПР-____-____")}</div>
+        <div style="font-size:9.5pt;font-weight:700;color:#F5C242;line-height:1.15;white-space:nowrap">Удостоверение по профессии</div>
+        <div style="font-size:5pt;color:rgba(255,255,255,.6);letter-spacing:.05em">КУӘЛІК</div>
+      </div>`)}
+    <div style="margin-left:1.5mm;background:#EEF2F7;height:5mm;display:flex;align-items:center;justify-content:center;
+      font-size:6.5pt;font-weight:700;color:#0B1A35">ТОО «Saryarka Resources Capital»</div>
+    <div style="display:flex;margin-left:1.5mm;height:37mm">
+      <div style="width:27mm;height:34mm;margin:2mm 0 0 3mm;overflow:hidden;border:.25mm solid #E2E8F0;flex-shrink:0">${photoBlock}</div>
+      <div style="flex:1;min-width:0;padding:3mm 3.5mm 0 4mm;display:flex;flex-direction:column;gap:2.2mm">
+        ${row("Фамилия", esc(fam.toUpperCase()))}${row("Имя", esc(nam.toUpperCase()))}${row("Отчество", esc(otc.toUpperCase()))}
+      </div>
+    </div>
+    <div style="margin-left:1.5mm;padding:0 4mm;border-top:.25mm solid #E2E8F0;height:14mm;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box">
+      <div style="font-size:5.5pt;font-weight:700;color:#F7941D;text-transform:uppercase;letter-spacing:.04em">Дата выдачи</div>
+      <div style="font-size:11pt;font-weight:700;color:#0B1A35">${d(t.date, "«___» ________ 20___ г.")}</div>
+    </div>
+  </div>`;
+
+  const hours = `теория ${val(t.hoursTheory, "___")} ч · практика ${val(t.hoursPractice, "___")} ч`;
+  const right = `<div style="${page}">${stripe}
+    ${head(`<div style="width:100%;text-align:center;font-size:10pt;font-weight:700;color:#F5C242">Решение квалификационной комиссии</div>`)}
+    <div style="margin-left:1.5mm;padding:1.5mm 4mm 0 4mm;display:flex;flex-direction:column">
+      ${row("Профессия", val(t.course, ""))}
+      ${row("Оборудование (модель)", val(t.equipment, ""))}
+      ${row("Обучение", `с ${d(t.dateFrom, line)} по ${d(t.dateTo, line)}`)}
+      ${row("Часы", hours)}
+      ${row("Протокол комиссии", `№ ${val(t.protocolNo, "____")} от ${d(t.protocolDate, line)}`)}
+      <div style="display:flex;align-items:flex-end;height:8mm;gap:3mm">
+        <div style="flex:1;border-bottom:.25mm solid #C8CDD6;font-size:5pt;font-weight:700;color:#6B7686;
+          text-transform:uppercase;padding-bottom:.6mm">Председатель комиссии</div>
+        <div style="width:18mm;text-align:center;font-size:7pt;font-weight:700;color:#AAB4C3">М.П.</div>
+      </div>
+    </div>
+    <div style="position:absolute;left:1.5mm;right:0;bottom:0;height:9mm;background:#EEF2F7;padding:1.2mm 4mm;
+      font-size:5pt;font-style:italic;color:#0B1A35;line-height:1.3;box-sizing:border-box">
+      <b>Примечание.</b> Удостоверение действительно только при наличии действующего водительского удостоверения
+      или удостоверения тракториста-машиниста соответствующей категории. Самостоятельная работа разрешается
+      только на оборудовании, указанном в удостоверении.
+    </div>
+  </div>`;
+
+  return `<div style="display:flex;width:200mm;height:70mm;break-inside:avoid;page-break-inside:avoid;
+    border:.25mm solid rgba(11,26,53,.25);font-family:Arial,sans-serif;box-sizing:border-box;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact">${left}${right}</div>`;
+}
+
+// Проверка перед печатью: у кого нет номера удостоверения или протокола.
+function certMissingWarning(selected) {
+  const miss = selected.filter(t => !t.certNo || !t.protocolNo);
+  if (!miss.length) return true;
+  return confirm(`У ${miss.length} из ${selected.length} нет номера удостоверения или протокола ` +
+    `(${miss.slice(0, 5).map(t => t.empName).join(", ")}${miss.length > 5 ? "…" : ""}). ` +
+    `Эти поля напечатаются пустыми. Печатать всё равно?`);
+}
+
+function certInputDate(id) {
+  const v = (document.getElementById(id) || {}).value || "";
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
+}
+
+async function saveCertDetails(btn) {
+  const selSet = certSelectedSet("profession");
+  const selected = certPoolFor("profession").filter(t => selSet.has(trainingKey(t)));
+  if (!selected.length) { alert("Выберите сотрудников"); return; }
+  const fields = {
+    equipment:     (document.getElementById("certEquipment").value || "").trim(),
+    dateFrom:      certInputDate("certDateFrom"),
+    dateTo:        certInputDate("certDateTo"),
+    hoursTheory:   (document.getElementById("certHoursTheory").value || "").trim(),
+    hoursPractice: (document.getElementById("certHoursPractice").value || "").trim(),
+    protocolNo:    (document.getElementById("certProtocolNo").value || "").trim(),
+    protocolDate:  certInputDate("certProtocolDate"),
+  };
+  if (!fields.protocolNo || !fields.protocolDate) { alert("Укажите номер и дату протокола"); return; }
+  if (!confirm(`Записать решение комиссии (протокол № ${fields.protocolNo} от ${fields.protocolDate}) ` +
+               `для ${selected.length} чел.?`)) return;
+  const status = document.getElementById("certSaveStatus");
+  if (btn) btn.disabled = true;
+  status.textContent = "Записываю…";
+  try {
+    const rows = selected.map(t => Object.assign(
+      { empId: t.empId, empName: t.empName, course: t.course, date: t.date }, fields));
+    const res = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "setCertDetails", rows }) });
+    const val = await res.json();
+    if (!val.ok) { status.textContent = ""; alert("Не удалось записать: " + (val.error || "")); return; }
+    await loadAll(["trainingHistory"]);
+    renderCertPrintSelect("profession");
+    status.textContent = `Записано: ${val.updated}` +
+      (val.notFound && val.notFound.length ? `. Не найдены в листе: ${val.notFound.join(", ")}` : "");
+  } catch (e) {
+    status.textContent = "";
+    alert("Ошибка связи: " + e.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function downloadCertCards(kind, btn) {
   const selSet = certSelectedSet(kind);
   if (selSet.size === 0) { alert("Выберите удостоверения для печати"); return; }
   const pool = certPoolFor(kind);
   const selected = pool.filter(t => selSet.has(trainingKey(t)));
-  const cardsHtml = selected.map(t => certCardHTML(t));
-  await downloadCardsAsPdf(cardsHtml, "Удостоверения.pdf", btn);
+  if (!certMissingWarning(selected)) return;
+  const cardsHtml = selected.map(t => bookletHTML(t));
+  await downloadCardsAsPdf(cardsHtml, "Удостоверения.pdf", btn,
+    { perPage: BOOKLETS_PER_PAGE, columns: "200mm", gap: "2mm", padding: "4mm 5mm" });
 }
 
 async function printCertCards(kind) {
@@ -5510,15 +5671,16 @@ async function printCertCards(kind) {
   if (selSet.size === 0) { alert("Выберите удостоверения для печати"); return; }
   const pool = certPoolFor(kind);
   const selected = pool.filter(t => selSet.has(trainingKey(t)));
+  if (!certMissingWarning(selected)) return;
 
   let area = document.getElementById("printArea");
   if (area) area.remove();
   area = document.createElement("div");
   area.id = "printArea";
+  area.className = "booklet-sheet";
   area.style.cssText = "position:fixed;left:-9999px;top:0;background:#fff";
-  area.innerHTML = selected.map(t => certCardHTML(t)).join("");
+  area.innerHTML = selected.map(t => bookletHTML(t)).join("");
   document.body.appendChild(area);
-  fitCardNames(area);
   area.style.cssText = "display:none";
 
   const images = Array.from(area.querySelectorAll("img"));
