@@ -364,6 +364,13 @@ document.addEventListener("DOMContentLoaded", () => {
   <div class="card" id="step2Card" style="opacity:.4;pointer-events:none">
     <div class="card-title">📋 Шаг 2. Выберите тест</div>
     <div id="testList"></div>
+    <div id="langPick" style="display:none;margin-top:14px">
+      <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px">Язык теста / Тест тілі</div>
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-md" style="flex:1" data-lang="ru" onclick="setTestLang('ru')">Русский</button>
+        <button class="btn btn-md" style="flex:1" data-lang="kk" onclick="setTestLang('kk')">Қазақша</button>
+      </div>
+    </div>
   </div>
 
   <!-- Должность и участок (показывается если пустые) -->
@@ -452,15 +459,19 @@ document.addEventListener("DOMContentLoaded", () => {
 <!-- ════════════════════════════════════════ -->
 <div id="testScreen">
   <div class="test-topbar">
-    <div style="display:flex;align-items:center;gap:10px">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0">
       <button onclick="confirmAbort()" class="btn btn-ghost btn-sm"
         style="color:rgba(255,255,255,.6);border-color:rgba(255,255,255,.2)">✕</button>
-      <div>
-        <div style="font-size:13px;font-weight:800;color:#fff" id="testTitle">—</div>
+      <div style="min-width:0">
+        <div style="font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="testTitle">—</div>
         <div style="font-size:10px;color:rgba(255,255,255,.4)" id="testWorker">—</div>
       </div>
     </div>
-    <div class="test-timer" id="timerDisplay">00:00</div>
+    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+      <button id="langSwitch" class="btn btn-ghost btn-sm" style="display:none;color:#fff;border-color:rgba(255,255,255,.4)"
+        onclick="setTestLang(testLang()==='kk'?'ru':'kk')"></button>
+      <div class="test-timer" id="timerDisplay">00:00</div>
+    </div>
   </div>
   <div class="test-progress-wrap">
     <div class="test-progress-bar" id="progressBar" style="width:0%"></div>
@@ -472,12 +483,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   <div class="test-footer">
     <button class="btn btn-ghost btn-md" id="btnPrev"
-      onclick="navigate(-1)" disabled
+      onclick="navigate(-1)" disabled data-tr
       style="color:rgba(255,255,255,.6);border-color:rgba(255,255,255,.2)">← Назад</button>
     <button class="btn btn-navy btn-md" id="btnNext"
-      onclick="navigate(1)" style="flex:1">Далее →</button>
+      onclick="navigate(1)" style="flex:1" data-tr>Далее →</button>
     <button class="btn btn-gold btn-md" id="btnFinish"
-      onclick="finishTest()" style="display:none;flex:1">✓ Завершить</button>
+      onclick="finishTest()" style="display:none;flex:1" data-tr>✓ Завершить</button>
   </div>
 </div>
 
@@ -494,64 +505,63 @@ document.addEventListener("DOMContentLoaded", () => {
 
       <div class="result-circle" id="resultCircle">
         <div class="result-score" id="resultScore"></div>
-        <div class="result-lbl">РЕЗУЛЬТАТ</div>
+        <div class="result-lbl" data-tr>РЕЗУЛЬТАТ</div>
       </div>
 
       <div class="stats-grid">
         <div class="stat-box">
           <div class="stat-val" id="rCorrect">—</div>
-          <div class="stat-lbl">Правильных</div>
+          <div class="stat-lbl" data-tr>Правильных</div>
         </div>
         <div class="stat-box">
           <div class="stat-val" id="rTime">—</div>
-          <div class="stat-lbl">Время (мин)</div>
+          <div class="stat-lbl" data-tr>Время (мин)</div>
         </div>
         <div class="stat-box">
           <div class="stat-val" id="rPassing">—</div>
-          <div class="stat-lbl">Проходной балл</div>
+          <div class="stat-lbl" data-tr>Проходной балл</div>
         </div>
         <div class="stat-box">
           <div class="stat-val" id="rAttempt">—</div>
-          <div class="stat-lbl">Попытка №</div>
+          <div class="stat-lbl" data-tr>Попытка №</div>
         </div>
       </div>
 
       <div id="failWarning" style="display:none;background:var(--yellowbg);
         border:1px solid var(--yellow);border-radius:10px;padding:12px;
         margin-bottom:16px;font-size:13px;color:var(--yellow);font-weight:700">
-        Для допуска необходимо <span id="failPassScore"></span>%.
-        Обратитесь к инструктору для повторного прохождения.
+        <span data-tr>Для допуска необходимо</span> <span id="failPassScore"></span>%.
+        <span data-tr>Обратитесь к инструктору для повторного прохождения.</span>
       </div>
 
       <div id="notFoundWarning" style="display:none;background:var(--redbg);
         border:1px solid var(--red);border-radius:10px;padding:12px;
         margin-bottom:16px;font-size:13px;color:var(--red);font-weight:700;text-align:left">
-        ⚠ Результат теста НЕ записан в систему допуска.<br>
-        <span style="font-weight:400">Вас нет в базе сотрудников. Обратитесь к инструктору или заполните
-        <a href="anketa.html" style="color:var(--red)">анкету</a>, затем пройдите тест повторно.</span>
+        <span data-tr>⚠ Результат теста НЕ записан в систему допуска.</span><br>
+        <span style="font-weight:400"><span data-tr>Вас нет в базе сотрудников. Обратитесь к инструктору или заполните</span>
+        <a href="anketa.html" style="color:var(--red)" data-tr>анкету</a><span data-tr>, затем пройдите тест повторно.</span></span>
       </div>
 
       <div id="syncFailWarning" style="display:none;background:var(--redbg);
         border:1px solid var(--red);border-radius:10px;padding:12px;
         margin-bottom:16px;font-size:13px;color:var(--red);font-weight:700;text-align:left">
-        ⚠ Результат теста сохранён, но допуск/обучение НЕ обновились в базе — сбой связи с сервером.<br>
-        <span style="font-weight:400">Сообщите инструктору: нужно проверить карточку сотрудника и
-        при необходимости внести дату вручную.</span>
+        <span data-tr>⚠ Результат теста сохранён, но допуск/обучение НЕ обновились в базе — сбой связи с сервером.</span><br>
+        <span style="font-weight:400" data-tr>Сообщите инструктору: нужно проверить карточку сотрудника и при необходимости внести дату вручную.</span>
       </div>
 
       <!-- Разбор -->
       <details style="text-align:left;margin-bottom:16px">
         <summary style="cursor:pointer;font-weight:800;color:var(--navy);
-          font-size:14px;padding:8px 0">📖 Разбор ответов</summary>
+          font-size:14px;padding:8px 0" data-tr>📖 Разбор ответов</summary>
         <div id="reviewList" style="margin-top:10px"></div>
       </details>
 
       <div style="display:flex;gap:10px;flex-direction:column">
-        <button class="btn btn-gold btn-lg" onclick="closeResult()">
+        <button class="btn btn-gold btn-lg" onclick="closeResult()" data-tr>
           ← На главную
         </button>
         <button class="btn btn-ghost btn-lg" onclick="retryTest()"
-          id="retryBtn" style="display:none">
+          id="retryBtn" style="display:none" data-tr>
           🔄 Пройти ещё раз
         </button>
       </div>
@@ -559,6 +569,7 @@ document.addEventListener("DOMContentLoaded", () => {
   </div>
 </div>
 
+<script src="test-kk.js"></script>
 <script>
 // ══════════════════════════════════════════════════════
 // КОНФИГУРАЦИЯ — МЕНЯТЬ ЗДЕСЬ
@@ -861,6 +872,7 @@ function clearEmployee() {
   document.getElementById("empSearch").value = "";
   hideSelectedEmp();
   renderTests();
+  applyTestLang();
   updateStartBtn();
 }
 
@@ -893,7 +905,7 @@ function renderTests() {
       <div class="test-icon">${state.selectedTest?.id===t.id?"📋":"📝"}</div>
       <div>
         <div class="test-title">${t.title}</div>
-        <div class="test-meta">${t.questions.length} вопр. · ${t.timeLimit} мин. · проходной ${t.passingScore}%</div>
+        <div class="test-meta">${t.questions.length} вопр. · ${t.timeLimit} мин. · проходной ${t.passingScore}%${hasKk(t)?" · РУС / ҚАЗ":""}</div>
       </div>
       ${state.selectedTest?.id===t.id?'<div class="test-check">✓</div>':""}
     </div>
@@ -903,6 +915,7 @@ function renderTests() {
 function selectTest(id) {
   state.selectedTest = TESTS.find(t=>t.id===id);
   renderTests();
+  applyTestLang();
   updateStartBtn();
 }
 
@@ -924,6 +937,57 @@ function updateStartBtn() {
 }
 
 // ══════════════════════════════════════════════════════
+// ЯЗЫК ТЕСТА (перевод — в test-kk.js)
+// Ответы хранятся номерами вариантов, поэтому язык можно менять по ходу
+// теста, а в базу результат уходит одинаковым для обоих языков.
+// ══════════════════════════════════════════════════════
+let chosenLang = "ru";
+try { if (localStorage.getItem("cr_test_lang") === "kk") chosenLang = "kk"; } catch (e) {}
+
+function normText(s) { return String(s||"").replace(/\s+/g," ").trim(); }
+
+// Перевод вопроса, либо null, если текста из листа в переводе нет
+function kkQuestion(test, q) {
+  const dict = typeof KK_TESTS !== "undefined" && test && KK_TESTS[test.id];
+  const item = dict && dict.questions[normText(q.text)];
+  if (!item) return null;
+  const options = q.options.map(o => item[1][normText(o)]);
+  return options.every(Boolean) ? { text: item[0], options } : null;
+}
+
+function hasKk(test) { return !!test && test.questions.some(q => kkQuestion(test, q)); }
+function testLang() { return chosenLang === "kk" && hasKk(state.selectedTest) ? "kk" : "ru"; }
+function tr(ru) { return (testLang() === "kk" && KK_UI[ru]) || ru; }
+function localQ(test, q) { return (testLang() === "kk" && kkQuestion(test, q)) || q; }
+
+function setTestLang(lang) {
+  chosenLang = lang;
+  try { localStorage.setItem("cr_test_lang", lang); } catch (e) {}
+  applyTestLang();
+  if (document.getElementById("testScreen").classList.contains("active")) renderQuestion();
+}
+
+function applyTestLang() {
+  const test = state.selectedTest;
+  const lang = testLang();
+  const available = hasKk(test);
+  document.getElementById("langPick").style.display = available ? "block" : "none";
+  document.querySelectorAll("#langPick [data-lang]").forEach(b => {
+    b.classList.toggle("btn-navy", b.dataset.lang === lang);
+    b.classList.toggle("btn-ghost", b.dataset.lang !== lang);
+  });
+  const sw = document.getElementById("langSwitch");
+  sw.style.display = available ? "" : "none";
+  sw.textContent = lang === "kk" ? "РУС" : "ҚАЗ";
+  document.querySelectorAll("[data-tr]").forEach(el => {
+    if (!el.dataset.tr) el.dataset.tr = normText(el.textContent);
+    el.textContent = tr(el.dataset.tr);
+  });
+  if (test) document.getElementById("testTitle").textContent =
+    lang === "kk" ? KK_TESTS[test.id].title : test.title;
+}
+
+// ══════════════════════════════════════════════════════
 // ЗАПУСК ТЕСТА
 // ══════════════════════════════════════════════════════
 function startTest() {
@@ -933,7 +997,7 @@ function startTest() {
   state.startTime = Date.now();
   state.timeLeft = state.selectedTest.timeLimit * 60;
 
-  document.getElementById("testTitle").textContent = state.selectedTest.title;
+  applyTestLang();
   document.getElementById("testWorker").textContent = state.selectedEmp.name;
   document.getElementById("testScreen").classList.add("active");
 
@@ -973,6 +1037,7 @@ function renderQuestion() {
   const q = test.questions[qi];
   const total = test.questions.length;
   const sel = state.answers[q.id] || [];
+  const loc = localQ(test, q);
 
   // Прогресс
   document.getElementById("progressBar").style.width = ((qi+1)/total*100)+"%";
@@ -996,10 +1061,10 @@ function renderQuestion() {
   document.getElementById("testBody").innerHTML = `
     <div class="q-dots">${dots}</div>
     <div class="test-qnum">${qi+1} / ${total}</div>
-    <div class="test-qtype">${q.type==="multi"?"☑ Несколько правильных":"◯ Один правильный ответ"}</div>
-    <div class="test-qtext">${q.text}</div>
+    <div class="test-qtype">${tr(q.type==="multi"?"☑ Несколько правильных":"◯ Один правильный ответ")}</div>
+    <div class="test-qtext">${loc.text}</div>
     <div id="optList">
-      ${q.options.map((opt,i)=>`
+      ${loc.options.map((opt,i)=>`
         <button class="opt-btn ${sel.includes(i)?"sel":""}"
           onclick="toggleAnswer(${i})">
           <div class="${q.type==="multi"?"opt-sq":"opt-circle"}">
@@ -1042,7 +1107,7 @@ function toggleAnswer(idx) {
 // ЗАВЕРШЕНИЕ ТЕСТА
 // ══════════════════════════════════════════════════════
 function confirmAbort() {
-  if (confirm("Прервать тест? Результат не будет сохранён.")) {
+  if (confirm(tr("Прервать тест? Результат не будет сохранён."))) {
     clearInterval(state.timerInterval);
     document.getElementById("testScreen").classList.remove("active");
   }
@@ -1275,8 +1340,8 @@ async function saveResultToSheets(result) {
     console.log("Ошибка сохранения:", e);
     const warn = document.getElementById("syncFailWarning");
     if (warn) {
-      warn.innerHTML = "⚠ Результат теста НЕ отправлен — нет связи с сервером.<br>" +
-        '<span style="font-weight:400">Покажите этот экран инструктору. Тест нужно будет пройти повторно при наличии связи.</span>';
+      warn.innerHTML = tr("⚠ Результат теста НЕ отправлен — нет связи с сервером.") + "<br>" +
+        '<span style="font-weight:400">' + tr("Покажите этот экран инструктору. Тест нужно будет пройти повторно при наличии связи.") + '</span>';
       warn.style.display = "block";
     }
   }
@@ -1287,7 +1352,7 @@ function showResult(result) {
 
   document.getElementById("resultModal").style.display = "block";
   document.getElementById("resultIcon").textContent = result.passed?"🏆":"📋";
-  document.getElementById("resultTitle").textContent = result.passed?"ТЕСТ СДАН":"ТЕСТ НЕ СДАН";
+  document.getElementById("resultTitle").textContent = tr(result.passed?"ТЕСТ СДАН":"ТЕСТ НЕ СДАН");
   document.getElementById("resultTitle").style.color = result.passed?"var(--green)":"var(--red)";
   document.getElementById("resultSub").textContent = result.empName;
 
@@ -1321,18 +1386,19 @@ function showResult(result) {
   // Разбор ответов
   if (test) {
     const rev = test.questions.map((q,qi)=>{
+      const loc = localQ(test, q);
       const given = (result.answers[q.id]||[]).slice().sort().join(",");
       const right = q.correct.slice().sort().join(",");
       const ok = given===right;
-      const givenLabels = (result.answers[q.id]||[]).map(i=>q.options[i]).join(", ") || "Нет ответа";
-      const rightLabels = q.correct.map(i=>q.options[i]).join(", ");
+      const givenLabels = (result.answers[q.id]||[]).map(i=>loc.options[i]).join(", ") || tr("Нет ответа");
+      const rightLabels = q.correct.map(i=>loc.options[i]).join(", ");
       return `
         <div class="review-item ${ok?"ok":"fail"}">
-          <div class="review-q">${qi+1}. ${q.text}</div>
+          <div class="review-q">${qi+1}. ${loc.text}</div>
           <div class="review-ans" style="color:${ok?"var(--green)":"var(--red)"}">
-            ${ok?"✓":"✗"} Ваш ответ: ${givenLabels}
+            ${ok?"✓":"✗"} ${tr("Ваш ответ:")} ${givenLabels}
           </div>
-          ${!ok?`<div class="review-ans" style="color:var(--gray)">Верно: ${rightLabels}</div>`:""}
+          ${!ok?`<div class="review-ans" style="color:var(--gray)">${tr("Верно:")} ${rightLabels}</div>`:""}
           ${q.explanation?`<div class="review-exp">💡 ${q.explanation}</div>`:""}
         </div>
       `;
@@ -1346,6 +1412,7 @@ function closeResult() {
   // Сброс для новой сдачи
   state.selectedTest = null;
   renderTests();
+  applyTestLang();
   updateStartBtn();
 }
 
