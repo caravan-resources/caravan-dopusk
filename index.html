@@ -952,7 +952,9 @@ function kkQuestion(test, q) {
   const item = dict && dict.questions[normText(q.text)];
   if (!item) return null;
   const options = q.options.map(o => item[1][normText(o)]);
-  return options.every(Boolean) ? { text: item[0], options } : null;
+  if (!options.every(Boolean)) return null;
+  const explanation = (item[2] && item[2][normText(q.explanation)]) || q.explanation;
+  return { text: item[0], options, explanation };
 }
 
 function hasKk(test) { return !!test && test.questions.some(q => kkQuestion(test, q)); }
@@ -1399,7 +1401,7 @@ function showResult(result) {
             ${ok?"✓":"✗"} ${tr("Ваш ответ:")} ${givenLabels}
           </div>
           ${!ok?`<div class="review-ans" style="color:var(--gray)">${tr("Верно:")} ${rightLabels}</div>`:""}
-          ${q.explanation?`<div class="review-exp">💡 ${q.explanation}</div>`:""}
+          ${loc.explanation?`<div class="review-exp">💡 ${loc.explanation}</div>`:""}
         </div>
       `;
     }).join("");
