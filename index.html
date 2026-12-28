@@ -946,10 +946,30 @@ try { if (localStorage.getItem("cr_test_lang") === "kk") chosenLang = "kk"; } ca
 
 function normText(s) { return String(s||"").replace(/\s+/g," ").trim(); }
 
+function kkDict(test) { return (typeof KK_TESTS !== "undefined" && test && KK_TESTS[test.id]) || null; }
+
+// Вопрос вида «русский / казахский»: берём половину side (0 — русский, 1 — казахский).
+// Вариант без перевода («10 м») одинаков на обоих языках. Если в вопросе не ровно
+// две половины, возвращаем null, и он показывается как записан в листе.
+function inlineQuestion(q, side) {
+  const cut = s => String(s).split(" / ").map(normText);
+  const text = cut(q.text);
+  const options = q.options.map(cut);
+  if (text.length !== 2 || options.some(o => o.length > 2)) return null;
+  const slide = /^Смотрите слайд (\d+) презентации\.$/.exec(normText(q.explanation));
+  return {
+    text: text[side],
+    options: options.map(o => o[o.length === 2 ? side : 0]),
+    explanation: side === 1 && slide ? `Презентацияның ${slide[1]}-слайдын қараңыз.` : q.explanation,
+  };
+}
+
 // Перевод вопроса, либо null, если текста из листа в переводе нет
 function kkQuestion(test, q) {
-  const dict = typeof KK_TESTS !== "undefined" && test && KK_TESTS[test.id];
-  const item = dict && dict.questions[normText(q.text)];
+  const dict = kkDict(test);
+  if (!dict) return null;
+  if (dict.inline) return inlineQuestion(q, 1);
+  const item = dict.questions[normText(q.text)];
   if (!item) return null;
   const options = q.options.map(o => item[1][normText(o)]);
   if (!options.every(Boolean)) return null;
@@ -960,7 +980,11 @@ function kkQuestion(test, q) {
 function hasKk(test) { return !!test && test.questions.some(q => kkQuestion(test, q)); }
 function testLang() { return chosenLang === "kk" && hasKk(state.selectedTest) ? "kk" : "ru"; }
 function tr(ru) { return (testLang() === "kk" && KK_UI[ru]) || ru; }
-function localQ(test, q) { return (testLang() === "kk" && kkQuestion(test, q)) || q; }
+function localQ(test, q) {
+  if (testLang() === "kk") return kkQuestion(test, q) || q;
+  const dict = kkDict(test);
+  return (dict && dict.inline && inlineQuestion(q, 0)) || q;
+}
 
 function setTestLang(lang) {
   chosenLang = lang;
