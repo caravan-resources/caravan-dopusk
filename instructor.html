@@ -973,7 +973,7 @@ tr:hover td { background:#FAFBFD; }
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('table')">📋 Все операторы</button>
           <button class="btn btn-ghost" id="btnFormalToggle" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('formal')">⚠️ Формальный осмотр</button>
-          <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('evalTime')">🕐 Журнал оценок — по времени</button>
+          <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('evalTime')">🎯 Оценки операторов — список для отчёта</button>
           <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('evalType')">🚜 Журнал оценок — по технике</button>
           <button class="btn btn-ghost" style="width:auto;padding:9px 14px" onclick="toggleRatingSection('timingRating')">⏱ Рейтинг по хронометражу</button>
         </div>
@@ -998,16 +998,38 @@ tr:hover td { background:#FAFBFD; }
 
       <div class="panel" id="panelEvalTime" style="display:none;border-top:3px solid #4338CA">
         <div class="panel-title">
-          🕐 Оценки работы — по времени
-          <select id="evalTimeScope" onchange="renderEvalByTime()" style="max-width:160px">
-            <option value="0">За весь загруженный период</option>
-            <option value="7">Последние 7 дней</option>
-            <option value="1">Сегодня</option>
-          </select>
+          🎯 Оценки операторов — список для отчёта
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-ghost" style="width:auto" onclick="exportEvalCSV()">⬇️ Скачать CSV</button>
+            <button class="btn btn-ghost" style="width:auto" onclick="printEvalList()">🖨 Печать</button>
+          </div>
         </div>
         <div class="hint" style="margin-bottom:10px">
-          Хронологически, сначала свежие. Участок и техника указаны в каждой карточке.
-          Общий диапазон дат задаётся фильтром «Период» вверху вкладки.
+          Все оценки за всё время, сначала свежие. Фильтр «Период» вверху вкладки на этот
+          список не влияет. Скачивание и печать берут только то, что выбрано здесь.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px">
+          <details id="evalOpPicker" style="flex:1 1 280px;max-width:460px;border:1px solid var(--border);border-radius:8px;background:#fff">
+            <summary id="evalOpSummary" style="cursor:pointer;padding:9px 12px;font-size:13px;font-weight:700;color:var(--navy)">Операторы: все</summary>
+            <div style="padding:8px 12px 12px;border-top:1px solid var(--border)">
+              <input type="text" id="evalOpSearch" placeholder="Найти по фамилии..." oninput="filterEvalOpList()" style="width:100%;margin-bottom:8px">
+              <div style="display:flex;gap:6px;margin-bottom:8px">
+                <button class="btn btn-ghost" style="width:auto;padding:6px 12px;font-size:12px" onclick="setAllEvalOps(true)">Выбрать всех</button>
+                <button class="btn btn-ghost" style="width:auto;padding:6px 12px;font-size:12px" onclick="setAllEvalOps(false)">Снять всех</button>
+              </div>
+              <div id="evalOpList" style="max-height:280px;overflow-y:auto"></div>
+            </div>
+          </details>
+          <select id="evalListSite" onchange="renderEvalByTime()" style="max-width:160px">
+            <option value="all">Оба участка</option>
+            <option value="Алмалы">Алмалы</option>
+            <option value="Ашыктас">Ашыктас</option>
+          </select>
+          <select id="evalTimeScope" onchange="renderEvalByTime()" style="max-width:160px">
+            <option value="0">За всё время</option>
+            <option value="30">За 30 дней</option>
+            <option value="7">За 7 дней</option>
+          </select>
         </div>
         <div id="evalTimeList"></div>
       </div>
@@ -1020,7 +1042,7 @@ tr:hover td { background:#FAFBFD; }
           </select>
         </div>
         <div class="hint" style="margin-bottom:10px">
-          Сгруппировано: участок → дата. У машинистов экскаватора к оценке присоединён
+          Все оценки за всё время. Сгруппировано: участок → дата. У машинистов экскаватора к оценке присоединён
           хронометраж погрузки, если он делался в тот же день.
         </div>
         <div id="evalTypeList"></div>
@@ -1500,6 +1522,11 @@ async function jsonpFetchRetry(url, callbackName, timeoutMs, attempts) {
 }
 
 async function loadAll() {
+  // «Обновить»: журнал оценок тоже перечитываем (сразу, если он открыт)
+  if (ALL_EVALS_STATE === "ok") {
+    ALL_EVALS_STATE = "";
+    if (["panelEvalTime","panelEvalType"].some(id => document.getElementById(id)?.style.display === "")) openEvalJournal(() => {});
+  }
   document.getElementById("loadingMsg").style.display = "block";
   DATA.criticalLoadFailed = false;
 
@@ -2676,12 +2703,6 @@ async function loadEvaluationRatingSection() {
     el.innerHTML = `<div class="empty">Не удалось загрузить: ${err.message}</div>`;
   }
 
-  // Если журналы уже открыты — держим их синхронными с новыми фильтрами.
-  const pTime = document.getElementById("panelEvalTime");
-  const pType = document.getElementById("panelEvalType");
-  if (pTime && pTime.style.display !== "none") renderEvalByTime();
-  if (pType && pType.style.display !== "none") { populateEvalTypeFilter(); renderEvalByType(); }
-
   // Карточка «Оценки» на дашборде тоже держим на уровне LAST_EVALUATIONS —
   // без этого числа там обновлялись бы только на следующей полной перерисовке.
   if (typeof renderDashCatRow === "function" && document.getElementById("dashCatRow")) {
@@ -2705,57 +2726,165 @@ async function loadTimingDashboard() {
   renderDashCategories();
 }
 
-// «По времени»: хронологический список, сгруппированный по дате (сначала
-// свежие), без разбивки по технике — участок/техника видны в каждой карточке.
-// Дополнительно сужается локальным селектом evalTimeScope поверх уже
-// загруженных данных (без повторного запроса к серверу).
+// Журналы оценок (список для отчёта и «по технике») всегда работают со всеми
+// оценками за всё время: верхний фильтр «За 30 дней» относится к осмотрам и
+// сводке, из-за него в журнале было видно 3 оценки из 53 (30.12.2026).
+let ALL_EVALUATIONS = [];
+let ALL_EVALS_STATE = "";   // "" — не загружали, loading, ok, error
+const EVAL_OPS_OFF = new Set(); // снятые галочки; пусто — выбраны все
+const evalOpKey = e => String(e.empId || e.empName || "").trim();
+
+async function openEvalJournal(render) {
+  if (ALL_EVALS_STATE !== "ok" && ALL_EVALS_STATE !== "loading") {
+    ALL_EVALS_STATE = "loading";
+    render();
+    try {
+      const val = await jsonpFetchRetry(`${CFG.SHEET_URL}?action=getEvaluationsList`, "cb_evaluations_all", 30000, 3);
+      if (!val || !val.ok || !Array.isArray(val.evaluations)) throw new Error("нет данных");
+      ALL_EVALUATIONS = val.evaluations;
+      ALL_EVALS_STATE = "ok";
+    } catch (err) {
+      ALL_EVALS_STATE = "error";
+      console.error("evaluationsAll:", err);
+    }
+    // Пока шла загрузка, могли открыть и второй журнал — обновляем оба.
+    renderEvalOpPicker(); renderEvalByTime();
+    populateEvalTypeFilter(); renderEvalByType();
+    return;
+  }
+  render();
+}
+
+function evalJournalStub() {
+  if (ALL_EVALS_STATE === "loading") return `<div class="empty"><div class="empty-icon">⏳</div>Загружаю...</div>`;
+  if (ALL_EVALS_STATE === "error") return `<div class="empty">Не удалось загрузить оценки. Закройте и откройте раздел ещё раз.</div>`;
+  return ALL_EVALUATIONS.length ? "" : `<div class="empty"><div class="empty-icon">🎯</div>Оценок работы нет</div>`;
+}
+
+function evalOperators() {
+  const byKey = new Map();
+  ALL_EVALUATIONS.forEach(e => {
+    const key = evalOpKey(e);
+    if (!byKey.has(key)) byKey.set(key, { key, name: e.empName || "Без имени", count: 0 });
+    byKey.get(key).count++;
+  });
+  return [...byKey.values()].sort((a,b) => a.name.localeCompare(b.name, "ru"));
+}
+
+function renderEvalOpPicker() {
+  const el = document.getElementById("evalOpList");
+  if (!el) return;
+  el.innerHTML = evalOperators().map(o => `
+    <label data-name="${escapeHtml(o.name.toLowerCase())}" style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px;color:var(--navy);cursor:pointer">
+      <input type="checkbox" data-op="${escapeHtml(o.key)}" ${EVAL_OPS_OFF.has(o.key) ? "" : "checked"} onchange="toggleEvalOp(this)" style="width:auto;margin:0">
+      <span>${escapeHtml(o.name)}${o.count > 1 ? ` <span style="color:var(--gray)">(${o.count})</span>` : ""}</span>
+    </label>`).join("");
+  filterEvalOpList();
+}
+
+function filterEvalOpList() {
+  const q = (document.getElementById("evalOpSearch")?.value || "").trim().toLowerCase();
+  document.querySelectorAll("#evalOpList label").forEach(l => {
+    l.style.display = !q || l.dataset.name.includes(q) ? "flex" : "none";
+  });
+}
+
+function toggleEvalOp(cb) {
+  if (cb.checked) EVAL_OPS_OFF.delete(cb.dataset.op); else EVAL_OPS_OFF.add(cb.dataset.op);
+  renderEvalByTime();
+}
+
+function setAllEvalOps(on) {
+  EVAL_OPS_OFF.clear();
+  if (!on) evalOperators().forEach(o => EVAL_OPS_OFF.add(o.key));
+  document.querySelectorAll("#evalOpList input").forEach(cb => { cb.checked = on; });
+  renderEvalByTime();
+}
+
+function selectedEvaluations() {
+  const site = document.getElementById("evalListSite")?.value || "all";
+  const days = Number(document.getElementById("evalTimeScope")?.value || "0");
+  let since = 0;
+  if (days) { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(0,0,0,0); since = d.getTime(); }
+  // Порядок сервера (сначала свежие) сохраняем.
+  return ALL_EVALUATIONS.filter(e =>
+    !EVAL_OPS_OFF.has(evalOpKey(e)) &&
+    (site === "all" || String(e.site || "").trim() === site) &&
+    (!since || parseRuDate(e.date) >= since));
+}
+
+const EVAL_LIST_HEADERS = ["№","Оператор","Дата","Участок","Техника", ...EVAL_BLOCK_NAMES, "Средний балл","Оценил"];
+const evalListRow = (e,i) => [i+1, e.empName, e.date, e.site, [e.equipmentType, e.equipmentModel].filter(Boolean).join(" · "),
+  e.block1Score, e.block2Score, e.block3Score, e.overallAvg, e.instructorName];
+
+function evalListTable(list) {
+  const td = "padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px;text-align:left;vertical-align:top";
+  return `<table style="border-collapse:collapse;width:100%">
+    <thead><tr>${EVAL_LIST_HEADERS.map(h => `<th style="${td};font-weight:800;color:var(--navy)">${h}</th>`).join("")}</tr></thead>
+    <tbody>${list.map((e,i) => `<tr>${evalListRow(e,i).map((v,c) =>
+      `<td style="${td}${c === 1 || c === 8 ? ";font-weight:700" : ""}${c === 8 ? ";color:" + evalScoreColor(v) : ""}">${escapeHtml(v === "" || v === undefined || v === null ? "—" : v)}</td>`).join("")}</tr>`).join("")}</tbody>
+  </table>`;
+}
+
+function evalListTotals(list) {
+  const scored = list.map(e => Number(e.overallAvg)).filter(n => !isNaN(n));
+  const people = new Set(list.map(evalOpKey)).size;
+  return `Оценок: ${list.length} · операторов: ${people}` +
+    (scored.length ? ` · средний балл: ${(scored.reduce((a,b)=>a+b,0)/scored.length).toFixed(1)}` : "");
+}
+
 function renderEvalByTime() {
   const el = document.getElementById("evalTimeList");
   if (!el) return;
-  if (!LAST_EVALUATIONS.length) {
-    el.innerHTML = `<div class="empty"><div class="empty-icon">🎯</div>Оценок работы за выбранный период нет</div>`;
-    return;
-  }
+  const ops = evalOperators(), on = ops.filter(o => !EVAL_OPS_OFF.has(o.key));
+  const sum = document.getElementById("evalOpSummary");
+  if (sum) sum.textContent = "Операторы: " + (on.length === ops.length ? `все${ops.length ? ` (${ops.length})` : ""}`
+    : on.length === 1 ? on[0].name : `выбрано ${on.length} из ${ops.length}`);
 
-  const scopeDays = Number(document.getElementById("evalTimeScope")?.value || "0");
-  let list = LAST_EVALUATIONS;
-  if (scopeDays) {
-    const since = new Date(); since.setDate(since.getDate() - scopeDays); since.setHours(0,0,0,0);
-    list = list.filter(e => parseRuDate(e.date) >= since.getTime());
-  }
+  const stub = evalJournalStub();
+  if (stub) { el.innerHTML = stub; return; }
+  const list = selectedEvaluations();
   if (!list.length) {
-    el.innerHTML = `<div class="empty"><div class="empty-icon">🎯</div>Нет оценок в этом диапазоне</div>`;
+    el.innerHTML = `<div class="empty"><div class="empty-icon">🎯</div>${on.length ? "По выбранным условиям оценок нет" : "Не выбран ни один оператор"}</div>`;
     return;
   }
+  el.innerHTML = `
+    <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px">${evalListTotals(list)}</div>
+    <div style="overflow-x:auto">${evalListTable(list)}</div>
+    <details style="margin-top:16px" ${list.length <= 3 ? "open" : ""}>
+      <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--navy);margin-bottom:12px">Подробные карточки (${list.length})</summary>
+      ${list.map(e => `<div style="font-size:12px;font-weight:700;color:var(--gray);margin-bottom:6px">📅 ${escapeHtml(e.date || "Без даты")}</div>` + renderEvalJournalCard(e, evalScoreColor, true)).join("")}
+    </details>`;
+}
 
-  const byDate = {};
-  list.forEach(e => { (byDate[e.date || "Без даты"] ??= []).push(e); });
-  const dateNames = Object.keys(byDate).sort((a,b) => parseRuDate(b) - parseRuDate(a));
+function exportEvalCSV() {
+  const list = ALL_EVALS_STATE === "ok" ? selectedEvaluations() : [];
+  if (!list.length) { alert("Нет оценок для выгрузки: проверьте выбранных операторов, участок и период."); return; }
+  downloadCSV([[...EVAL_LIST_HEADERS, "Резюме"], ...list.map((e,i) => [...evalListRow(e,i), e.summary])], `Оценки_операторов_${today()}.csv`);
+}
 
-  el.innerHTML = dateNames.map(dateName => {
-    const evalsOnDate = byDate[dateName].slice().sort((a,b) => {
-      const av = a.overallAvg === "-" ? -1 : Number(a.overallAvg);
-      const bv = b.overallAvg === "-" ? -1 : Number(b.overallAvg);
-      return bv - av;
-    });
-    return `
-      <div style="margin-bottom:20px">
-        <div style="font-size:12px;font-weight:700;color:var(--gray);margin-bottom:10px">
-          📅 ${dateName} <span style="font-weight:400">(${evalsOnDate.length} ${evalWordCount(evalsOnDate.length)})</span>
-        </div>
-        ${evalsOnDate.map(e => renderEvalJournalCard(e, evalScoreColor, true)).join("")}
-      </div>
-    `;
-  }).join("");
+function printEvalList() {
+  const list = ALL_EVALS_STATE === "ok" ? selectedEvaluations() : [];
+  if (!list.length) { alert("Нет оценок для печати: проверьте выбранных операторов, участок и период."); return; }
+  document.getElementById("printArea")?.remove();
+  const area = document.createElement("div");
+  area.id = "printArea";
+  area.className = "award-sheet"; // обычный лист А4, не сетка карточек
+  area.style.cssText = "display:none";
+  area.innerHTML = `<div style="padding:10mm">
+    <div style="font-size:16px;font-weight:800;margin-bottom:4px">Оценки операторов</div>
+    <div style="font-size:12px;margin-bottom:10px">${evalListTotals(list)}</div>${evalListTable(list)}</div>`;
+  document.body.appendChild(area);
+  window.print();
 }
 
 // Заполняет выпадающий список техники в панели «по технике» уникальными
-// значениями equipmentType из уже загруженного LAST_EVALUATIONS.
+// значениями equipmentType из уже загруженного ALL_EVALUATIONS.
 function populateEvalTypeFilter() {
   const sel = document.getElementById("evalTypeScope");
   if (!sel) return;
   const current = sel.value || "all";
-  const types = Array.from(new Set(LAST_EVALUATIONS.map(e => e.equipmentType || "Без типа"))).sort();
+  const types = Array.from(new Set(ALL_EVALUATIONS.map(e => e.equipmentType || "Без типа"))).sort();
   sel.innerHTML = `<option value="all">Все типы техники</option>` +
     types.map(t => `<option value="${t.replace(/"/g,'&quot;')}">${t}</option>`).join("");
   if (types.includes(current)) sel.value = current;
@@ -2766,13 +2895,11 @@ function populateEvalTypeFilter() {
 function renderEvalByType() {
   const el = document.getElementById("evalTypeList");
   if (!el) return;
-  if (!LAST_EVALUATIONS.length) {
-    el.innerHTML = `<div class="empty"><div class="empty-icon">🎯</div>Оценок работы за выбранный период нет</div>`;
-    return;
-  }
+  const stub = evalJournalStub();
+  if (stub) { el.innerHTML = stub; return; }
 
   const selected = document.getElementById("evalTypeScope")?.value || "all";
-  const list = selected === "all" ? LAST_EVALUATIONS : LAST_EVALUATIONS.filter(e => (e.equipmentType || "Без типа") === selected);
+  const list = selected === "all" ? ALL_EVALUATIONS : ALL_EVALUATIONS.filter(e => (e.equipmentType || "Без типа") === selected);
   if (!list.length) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">🎯</div>Нет оценок для этого типа техники</div>`;
     return;
@@ -7154,8 +7281,8 @@ function toggleRatingSection(key) {
 
   if (key === "table") renderRatingTableFull(LAST_RATING_ROWS);
   if (key === "formal") renderRatingFormalFull(LAST_RATING_ROWS);
-  if (key === "evalTime") renderEvalByTime();
-  if (key === "evalType") { populateEvalTypeFilter(); renderEvalByType(); }
+  if (key === "evalTime") openEvalJournal(() => { renderEvalOpPicker(); renderEvalByTime(); });
+  if (key === "evalType") openEvalJournal(() => { populateEvalTypeFilter(); renderEvalByType(); });
   if (key === "timingRating") loadTimingRating();
 
   panel.scrollIntoView({ behavior: "smooth", block: "start" });
