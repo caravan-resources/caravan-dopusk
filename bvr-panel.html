@@ -85,6 +85,7 @@ tr.miss td { background:var(--redbg); }
       <div class="tab on" data-t="sum">Сводка</div><div class="tab" data-t="shifts">Смены</div><div class="tab" data-t="tools">Инструмент</div><div class="tab" data-t="crew">Буровики</div><div class="tab" data-t="insp">Осмотры</div><div class="tab" data-t="blocks">Блоки</div><div class="tab" data-t="kpi">KPI</div><div class="tab" data-t="journal">Журнал (выгрузка)</div>
     </div>
     <div id="msg"></div>
+    <div id="dayCheck"></div>
     <div id="v-sum"></div><div id="v-shifts" class="hidden"></div><div id="v-tools" class="hidden"></div><div id="v-crew" class="hidden"></div><div id="v-insp" class="hidden"></div><div id="v-blocks" class="hidden"></div><div id="v-kpi" class="hidden"></div><div id="v-journal" class="hidden"></div>
   </div>
 </div>
@@ -328,13 +329,14 @@ function msg(t, kind) { $("msg").innerHTML = t ? '<div class="warnbox"' + (kind 
 async function init() {
   setPeriod("14");
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { setPeriod(b.dataset.q); load(); });
-  $("btnLoad").onclick = load;
+  $("btnLoad").onclick = () => { load(); if (![...document.querySelectorAll(".dcTxt")].some(i => i.value.trim())) loadDayCheck(); };
   ["fRig", "fSmena"].forEach(id => $(id).onchange = render);
   document.querySelectorAll("#tabs .tab").forEach(t => t.onclick = () => {
     curTab = t.dataset.t; document.querySelectorAll("#tabs .tab").forEach(x => x.classList.toggle("on", x === t));
     ["sum", "shifts", "tools", "crew", "insp", "blocks", "kpi", "journal"].forEach(k => $("v-" + k).classList.toggle("hidden", k !== curTab)); render();
   });
   try { EQUIP = await fetch(CFG.SHEET_URL + "?action=getEquipment").then(r => r.json()); } catch (e) { EQUIP = []; }
+  loadDayCheck();
   await load();
 }
 
@@ -612,6 +614,55 @@ function ctlMissed() {
   if (!CTL || CTL_KEY !== from + "|" + to) return [];
   return missedShifts(allShifts(), CTL, from, to, nowAlmatyMs()).filter(x => (!rig || x.rig === rig) && (!sm || String(x.smena) === sm));
 }
+// ── ежесуточная проверка мастером БВР ──
+// Список готовит сервер (getDrillChecks): закрытые сутки за неделю с несданными сменами, сомнительными датами и отметкой мастера.
+// Карточка живёт отдельно от сводки, чтобы её перерисовка не стирала недописанный ответ.
+let DCHK = null;
+async function loadDayCheck() {
+  let r = null;
+  try { r = await fetch(CFG.SHEET_URL + "?action=getDrillChecks").then(x => x.json()); } catch (e) { r = null; }
+  if (r && r.ok && Array.isArray(r.days)) { DCHK = r.days; renderDayCheck(); }
+  else if (DCHK) msg("Не удалось обновить ежесуточную проверку, показан прежний список.", "err");
+  else $("dayCheck").innerHTML = "";   // сервер ещё не обновлён или нет связи
+}
+function renderDayCheck() {
+  const host = $("dayCheck"), open = DCHK.filter(d => !d.check);
+  if (!DCHK.length) { host.innerHTML = ""; return; }
+  const nm = x => "<b>" + esc(x.rig) + (x.smena === 1 ? " ночь" : " день") + "</b>";
+  let by = ""; try { by = localStorage.getItem("bvr.checkBy") || ""; } catch (e) {}
+  let h = '<div class="card"' + (open.length ? ' style="border:2px solid var(--red)"' : "") + '><h3>Проверка смен за сутки ' + (open.length ? '<span class="tag r">не проверено: ' + open.length + "</span>" : '<span class="tag g">всё проверено</span>') + "</h3>" +
+    '<div class="note">Проверяет мастер БВР каждый день после 10:00. Сутки: день и ночь с одной датой начала.</div>';
+  if (open.length) h += '<div style="margin:8px 0"><label for="dcBy" style="font-size:12px;font-weight:800">Проверил (фамилия)</label><br><input id="dcBy" maxlength="80" value="' + esc(by) + '" style="width:260px;max-width:100%"></div>';
+  open.forEach(d => {
+    const n = d.missed.length + d.wrong.length;
+    h += '<div data-day="' + esc(d.day) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + ddmmyyyy(d.day) + "</b> " + (n ? '<span class="tag r">замечаний: ' + n + "</span>" : '<span class="tag g">замечаний нет</span>') +
+      d.missed.map(x => '<div style="font-size:13px;margin-top:5px">' + nm(x) + ": смена не сдана. Осмотр в " + esc(String(x.at).slice(11, 16)) + ", " + esc(x.name) + "</div>").join("") +
+      d.wrong.map(x => '<div style="font-size:13px;margin-top:5px">' + nm(x) + ": проверьте дату. " + esc(x.name) + ", " + esc(x.why) + " (" + esc(x.createdAt) + ")</div>").join("") +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + (n ? '<input class="dcTxt" maxlength="500" aria-label="Что сделано по замечаниям" placeholder="Что сделано: буровик сдаст, станок стоял, дата исправлена" style="flex:1;min-width:220px">' : "") +
+      '<button class="btn btn-gold dcOk">Проверил</button></div><div class="dcErr" role="alert" style="color:var(--red);font-size:13px;margin-top:5px"></div></div>';
+  });
+  const done = DCHK.filter(d => d.check);
+  if (done.length) h += '<details style="font-size:13px"><summary>Проверено суток: ' + done.length + "</summary>" + done.map(d => '<div style="margin-top:5px"><b>' + ddmm(d.day) + "</b> · " + esc(d.check.by) + ", " + esc(d.check.at) + (d.check.comment ? " · " + esc(d.check.comment) : "") + "</div>").join("") + "</details>";
+  host.innerHTML = h + "</div>";
+  host.querySelectorAll("[data-day]").forEach(box => { box.querySelector(".dcOk").onclick = () => saveDayCheck(box); });
+}
+async function saveDayCheck(box) {
+  const by = $("dcBy").value.trim(), t = box.querySelector(".dcTxt"), err = box.querySelector(".dcErr"), b = box.querySelector(".dcOk"), comment = t ? t.value.trim() : "";
+  err.textContent = "";
+  if (!by) { err.textContent = "Укажите фамилию проверившего."; $("dcBy").focus(); return; }
+  if (t && !comment) { err.textContent = "Напишите, что сделано по замечаниям."; t.focus(); return; }
+  try { localStorage.setItem("bvr.checkBy", by); } catch (e) {}
+  b.disabled = true; b.textContent = "Сохраняю…";
+  let r = null;
+  try { r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "saveDrillCheck", day: box.dataset.day, by: by, comment: comment }) }).then(x => x.json()); } catch (e) { r = null; }
+  if (!r || !r.ok) { b.disabled = false; b.textContent = "Проверил"; err.textContent = r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите."; return; }
+  // ответы, начатые по другим суткам, не теряем
+  const keep = {}; document.querySelectorAll("#dayCheck [data-day]").forEach(x => { const i = x.querySelector(".dcTxt"); if (i && x !== box) keep[x.dataset.day] = i.value; });
+  const d = DCHK.find(x => x.day === box.dataset.day); if (d) d.check = { by: by, at: "только что", comment: comment };
+  renderDayCheck();
+  document.querySelectorAll("#dayCheck [data-day]").forEach(x => { const i = x.querySelector(".dcTxt"); if (i && keep[x.dataset.day]) i.value = keep[x.dataset.day]; });
+}
+
 function ctlHtml(miss) {
   const nm = x => esc(x.rig) + (x.smena === 1 ? " ночь " : " день ") + ddmm(x.date);
   const wrong = wrongDateShifts(filtered().filter(s => s.source !== "journal"));
