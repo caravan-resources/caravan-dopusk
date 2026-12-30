@@ -61,6 +61,8 @@ tr.miss td { background:var(--redbg); }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="bvr-plan.js?v=2"></script>
+<script src="outbox.js"></script>
+<script src="feedback.js?v=1"></script>
 </head>
 <body>
 <div id="login">
@@ -71,7 +73,7 @@ tr.miss td { background:var(--redbg); }
 </div>
 
 <div id="app" class="hidden">
-  <div class="top"><div><h1>Панель БВР</h1><div class="sub">Журнал бурения по сменам</div></div><div style="margin-left:auto" class="sub" id="loadInfo"></div></div>
+  <div class="top"><div><h1>Панель БВР</h1><div class="sub">Журнал бурения по сменам</div></div><div style="margin-left:auto" class="sub" id="loadInfo"></div><div id="fbHost"></div></div>
   <div class="wrap">
     <div class="filters">
       <div><label>С даты</label><input type="date" id="fFrom"></div>
@@ -326,8 +328,16 @@ function setPeriod(q) {
 }
 function msg(t, kind) { $("msg").innerHTML = t ? '<div class="warnbox"' + (kind === "err" ? ' style="background:#FEF2F2;border-color:#DC2626;color:#DC2626"' : "") + ">" + esc(t) + "</div>" : ""; }
 
+// Обратная связь (feedback.js): к обращению сами прикладываются вкладка и фильтры
+function fbContext() {
+  const tab = document.querySelector("#tabs .tab.on"), rig = $("fRig").value;
+  return "вкладка «" + (tab ? tab.textContent : "") + "»" + (rig ? ", станок " + rig : "") + ", период " + ddmm($("fFrom").value) + "–" + ddmm($("fTo").value);
+}
+function failMsg(el, text, what) { el.textContent = text; if (window.FB) FB.link(el, what + " ", "ошибка «" + text + "»"); }
+
 async function init() {
   setPeriod("14");
+  if (window.FB) FB.panel({ url: CFG.SHEET_URL, panel: "bvr", host: $("fbHost"), context: fbContext });
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { setPeriod(b.dataset.q); load(); });
   $("btnLoad").onclick = () => { load(); loadDayCheck(); };
   ["fRig", "fSmena"].forEach(id => $(id).onchange = render);
@@ -682,7 +692,7 @@ async function sendIdle(box, d) {
   try { r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify(Object.assign({ action: "saveDrillIdle", by: by }, d)) }).then(x => x.json()); } catch (e) { r = null; }
   if (r && r.ok) await loadDayCheck();
   bs.forEach(b => { b.disabled = false; });
-  if (!r || !r.ok) err.textContent = r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите.";
+  if (!r || !r.ok) failMsg(err, r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите.", "Не сохраняется отметка о простое " + d.rig + ".");
 }
 async function saveDayCheck(box) {
   const by = $("dcBy").value.trim(), t = box.querySelector(".dcTxt"), err = box.querySelector(".dcErr"), b = box.querySelector(".dcOk"), comment = t ? t.value.trim() : "";
@@ -695,7 +705,7 @@ async function saveDayCheck(box) {
   b.disabled = true; b.textContent = "Сохраняю…";
   let r = null;
   try { r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "saveDrillCheck", day: box.dataset.day, by: by, comment: comment }) }).then(x => x.json()); } catch (e) { r = null; }
-  if (!r || !r.ok) { b.disabled = false; b.textContent = "Проверил"; err.textContent = r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите."; return; }
+  if (!r || !r.ok) { b.disabled = false; b.textContent = "Проверил"; failMsg(err, r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите.", "Не сохраняется проверка за " + ddmm(box.dataset.day) + "."); return; }
   const d = DCHK.find(x => x.day === box.dataset.day); if (d) d.check = { by: by, at: "только что", comment: comment };
   renderDayCheck();
 }

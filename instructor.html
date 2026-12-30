@@ -212,6 +212,7 @@ tr:hover td { background:#FAFBFD; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Справочник организаций (свои ТОО + подрядчики) — общий с anketa.html и training.html -->
 <script src="orgs.js"></script>
+<script src="feedback.js?v=1"></script>
 </head>
 <body>
 
@@ -248,13 +249,14 @@ tr:hover td { background:#FAFBFD; }
 
   <nav class="nav-groups">
     <button class="active" id="grpDash"     onclick="showGroup('dash')">📊 Дашборд</button>
-    <button id="grpAdmin"    onclick="showGroup('admin')">👤 Администрирование</button>
+    <button id="grpAdmin"    onclick="showGroup('admin')">👤 Администрирование <span id="feedbackGroupBadge" title="Обращения ждут ответа" style="display:none;background:var(--red);color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>
     <button id="grpPerf"     onclick="showGroup('perf')">📈 Производительность</button>
   </nav>
 
   <nav class="nav-sub" id="subAdmin" style="display:none">
     <button id="navPersonnel" onclick="showTab('personnel')">👥 Сотрудники</button>
     <button id="navSurveys" onclick="showTab('surveys')">📋 Анкеты <span id="surveyBadge" style="display:none;background:var(--red);color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>
+    <button id="navFeedback" onclick="showTab('feedback')">💬 Обращения <span id="feedbackBadge" style="display:none;background:var(--red);color:#fff;border-radius:99px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>
     <button id="navEquipmentAlmaty"  onclick="showTab('equipmentAlmaty')">🚜 Техника (Алмалы)</button>
     <button id="navEquipmentAshyktas" onclick="showTab('equipmentAshyktas')">🚜 Техника (Ашыктас)</button>
     <button id="navChecklistTemplates" onclick="showTab('checklistTemplates')">🔧 Шаблоны чек-листов</button>
@@ -1166,6 +1168,13 @@ tr:hover td { background:#FAFBFD; }
       </div>
     </div>
 
+    <div id="tabFeedback" class="screen">
+      <div class="panel">
+        <div class="panel-title">Обращения из панелей</div>
+        <div id="feedbackList"></div>
+      </div>
+    </div>
+
     <div id="tabSurveys" class="screen">
       <div class="panel">
         <div class="panel-title">
@@ -1415,6 +1424,22 @@ function initApp() {
   updateHeaderClock();
   setInterval(updateHeaderClock, 1000);
   loadAll();
+  startFeedback();
+}
+
+// Обращения из рабочих панелей (feedback.js). Повторный вход после «Выйти» второй список не заводит.
+let feedbackBox = null;
+function startFeedback() {
+  if (!window.FB) return;
+  if (feedbackBox) { feedbackBox.load(); return; }
+  feedbackBox = FB.inbox({
+    url: CFG.SHEET_URL,
+    host: document.getElementById("feedbackList"),
+    onCount: n => ["feedbackBadge", "feedbackGroupBadge"].forEach(id => {
+      const b = document.getElementById(id);
+      b.style.display = n ? "inline" : "none"; b.textContent = n || "";
+    }),
+  });
 }
 
 function updateHeaderClock() {
@@ -1633,14 +1658,14 @@ function renderAll() {
 // ══════════════════════════════════════════════════════
 const NAV_GROUPS = {
   dash:     ["dash"],
-  admin:    ["personnel","surveys","equipmentAlmaty","equipmentAshyktas","checklistTemplates"],
+  admin:    ["personnel","surveys","feedback","equipmentAlmaty","equipmentAshyktas","checklistTemplates"],
   perf:     ["fuelAlmaty","fuelAshyktas","reportsAlmaty","reportsAshyktas","operatorRating","shift1","shift2","shift1a","shift2a"],
 };
 function groupOf(tabName) {
   return Object.keys(NAV_GROUPS).find(g => NAV_GROUPS[g].includes(tabName));
 }
 function showTab(name) {
-  ["dash","personnel","surveys","equipmentAlmaty","equipmentAshyktas","checklistTemplates","fuelAlmaty","fuelAshyktas","reportsAlmaty","reportsAshyktas","operatorRating","shift1","shift2","shift1a","shift2a"].forEach(t => {
+  ["dash","personnel","surveys","feedback","equipmentAlmaty","equipmentAshyktas","checklistTemplates","fuelAlmaty","fuelAshyktas","reportsAlmaty","reportsAshyktas","operatorRating","shift1","shift2","shift1a","shift2a"].forEach(t => {
     document.getElementById("tab"+cap(t)).classList.remove("active");
     document.getElementById("nav"+cap(t))?.classList.remove("active");
   });
