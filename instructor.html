@@ -3421,10 +3421,12 @@ function competencyGap(emp) {
   // засчитывается за новый по той же машине: t9 → t13 (SANY SKT115S),
   // t4 → t14 (Tonly DTH145), t7 → t15 (SEM 922 AWD), t10 → t16 (SANY STG265C-10).
   // Общий тест t12 охватывал обе машины и закрывает оба новых.
+  // 30.12.2026 так же обновлён тест по катку: t2 → t17 (SANY SSR260AC-10S).
   // Сами результаты в базе не меняются.
   const TEST_REPLACED_BY = {
     t9: ["t13"], t4: ["t14"],
     t7: ["t15"], t10: ["t16"], t12: ["t15", "t16"],
+    t2: ["t17"],
   };
   Object.keys(TEST_REPLACED_BY).forEach(oldId => {
     if (passedTestIds.has(oldId)) TEST_REPLACED_BY[oldId].forEach(id => passedTestIds.add(id));
@@ -3790,8 +3792,11 @@ function showTestReview(resultId, filter) {
 
   // Сначала по id теста (переживает переименование), затем по названию —
   // у старых результатов testId может отсутствовать
-  const test = (r.testId && (DATA.tests||[]).find(t => t.id === r.testId))
-    || (DATA.tests||[]).find(t => t.title === r.testTitle);
+  // (если id есть, но теста уже нет, по названию не ищем: у нового теста
+  // с тем же названием другие вопросы, и разбор был бы неверным)
+  const test = r.testId
+    ? (DATA.tests||[]).find(t => t.id === r.testId)
+    : (DATA.tests||[]).find(t => t.title === r.testTitle);
   if (!test) {
     openModal(`
       <div style="font-size:16px;font-weight:800;color:var(--navy);margin-bottom:8px">${r.testTitle||"Тест"}</div>
