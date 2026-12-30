@@ -622,17 +622,22 @@ async function loadCtl() {
 function ctlMissed() {
   const from = $("fFrom").value, to = $("fTo").value, rig = $("fRig").value, sm = $("fSmena").value;
   if (!CTL || CTL_KEY !== from + "|" + to) return [];
-  return missedShifts(allShifts(), CTL, from, to, nowAlmatyMs()).filter(x => (!rig || x.rig === rig) && (!sm || String(x.smena) === sm));
+  return missedShifts(allShifts(), CTL, from, to, nowAlmatyMs()).filter(x => !isAway(x.rig, x.date) && (!rig || x.rig === rig) && (!sm || String(x.smena) === sm));
 }
 // ── ежесуточная проверка мастером БВР ──
 // Список готовит сервер (getDrillChecks): закрытые сутки за неделю с несданными сменами, сомнительными датами и отметкой мастера.
 // Станок без журнала, осмотра и отметки «в простое» — тревога: молчание простоем не считается.
 // Карточка живёт отдельно от сводки; недописанные ответы при перерисовке переносятся.
-let DCHK = null, DIDLE = [];
+// Переданный станок (аренда, другой участок) не проверяется с даты передачи до даты возврата.
+let DCHK = null, DIDLE = [], DAWAY = [], DAWAY_ON = false;
+function isAway(rig, day) { return DAWAY.some(a => a.rig === rig && a.from <= day && (!a.back || day < a.back)); }
 async function loadDayCheck() {
   let r = null;
   try { r = await fetch(CFG.SHEET_URL + "?action=getDrillChecks").then(x => x.json()); } catch (e) { r = null; }
-  if (r && r.ok && Array.isArray(r.days)) { DCHK = r.days; DIDLE = r.idle || []; renderDayCheck(); }
+  if (r && r.ok && Array.isArray(r.days)) { DCHK = r.days; DIDLE = r.idle || [];
+    const was = JSON.stringify(DAWAY); DAWAY_ON = Array.isArray(r.away); DAWAY = r.away || []; renderDayCheck();
+    if (curTab === "sum" && JSON.stringify(DAWAY) !== was) render();
+  }
   else if (DCHK) msg("Не удалось обновить ежесуточную проверку, показан прежний список.", "err");
   else $("dayCheck").innerHTML = "";   // сервер ещё не обновлён или нет связи
 }
@@ -645,17 +650,21 @@ function renderDayCheck() {
   const keep = {}; host.querySelectorAll("[data-keep]").forEach(i => { keep[i.dataset.keep] = i.type === "checkbox" ? i.checked : i.value; });
   const silent = {};
   DCHK.slice().reverse().forEach(d => (d.silent || []).forEach(x => { (silent[x.rig] = silent[x.rig] || []).push({ day: d.day, smena: x.smena }); }));
-  const alarm = Object.keys(silent).sort();
+  const alarm = Object.keys(silent).sort(), away = DAWAY.filter(a => !a.back), today = new Date(nowAlmatyMs()).toISOString().slice(0, 10);
   let h = '<div class="card"' + (open.length || alarm.length ? ' style="border:2px solid var(--red)"' : "") + '><h3>Проверка смен за сутки ' + (open.length ? '<span class="tag r">не проверено: ' + open.length + "</span>" : '<span class="tag g">всё проверено</span>') + "</h3>" +
     '<div class="note">Проверяет мастер БВР каждый день после 10:00. Сутки: день и ночь с одной датой начала.</div>';
-  if (open.length || alarm.length || DIDLE.length) h += '<div style="margin:8px 0"><label for="dcBy" style="font-size:12px;font-weight:800">Проверил (фамилия)</label><br><input id="dcBy" maxlength="80" value="' + esc(by) + '" style="width:260px;max-width:100%"></div>';
-  if (alarm.length) h += '<div class="warnbox" style="background:#FEF2F2;border-color:#DC2626;color:#7F1D1D"><b>Тревога: нет сигналов от станков (' + alarm.length + ")</b>. Нет ни журнала, ни осмотра, ни отметки о простое. Если станок работал, пусть буровик сдаст смену. Если стоял, отметьте простой.</div>" +
+  if (open.length || alarm.length || DIDLE.length || away.length) h += '<div style="margin:8px 0"><label for="dcBy" style="font-size:12px;font-weight:800">Проверил (фамилия)</label><br><input id="dcBy" maxlength="80" value="' + esc(by) + '" style="width:260px;max-width:100%"></div>';
+  if (alarm.length) h += '<div class="warnbox" style="background:#FEF2F2;border-color:#DC2626;color:#7F1D1D"><b>Тревога: нет сигналов от станков (' + alarm.length + ")</b>. Нет ни журнала, ни осмотра, ни отметки о простое. Если станок работал, пусть буровик сдаст смену. Если стоял, отметьте простой." + (DAWAY_ON ? " Если станок отдан в аренду или на другой участок, нажмите «Передан»." : "") + "</div>" +
     alarm.map(rig => '<div data-rig="' + esc(rig) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + esc(rig) + '</b><div style="display:flex;gap:6px 14px;flex-wrap:wrap;margin:6px 0">' +
       silent[rig].map(x => '<label style="font-size:13px"><input type="checkbox" class="dsSm" checked style="width:auto" data-day="' + x.day + '" data-smena="' + x.smena + '" data-keep="' + esc(rig + "|" + x.day + "|" + x.smena) + '"> ' + smName(x) + "</label>").join("") +
       '</div><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="dsWhy" maxlength="300" data-keep="' + esc(rig) + '" aria-label="Причина простоя ' + esc(rig) + '" placeholder="Причина: ремонт, нет фронта работ, перегон" style="flex:1;min-width:220px">' +
-      '<button class="btn btn-gold dsOne">Стоял в эти смены</button><button class="btn btn-gold dsOpen">Стоит до сих пор</button></div><div class="dcErr" role="alert" style="color:var(--red);font-size:13px;margin-top:5px"></div></div>').join("");
+      '<button class="btn btn-gold dsOne">Стоял в эти смены</button><button class="btn btn-gold dsOpen">Стоит до сих пор</button>' + (DAWAY_ON ? '<button class="btn daShow" aria-expanded="false">Передан</button></div>' +
+      '<div class="daBox hidden" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><input class="daTo" maxlength="200" data-keep="away|' + esc(rig) + '" aria-label="Куда передан ' + esc(rig) + '" placeholder="Куда: Ашыктас, аренда" style="flex:1;min-width:220px"><label style="font-size:13px">с <input type="date" class="daDay" data-keep="awayDay|' + esc(rig) + '" max="' + today + '" value="' + silent[rig][0].day + '" style="width:auto"></label><label style="font-size:13px"><input type="checkbox" class="daOld" data-keep="awayOld|' + esc(rig) + '" style="width:auto"> давно, точной даты нет</label><button class="btn btn-gold daSave">Передать</button>' : "") + '</div><div class="dcErr" role="alert" style="color:var(--red);font-size:13px;margin-top:5px"></div></div>').join("");
   if (DIDLE.length) h += '<div style="border-top:1px solid var(--border);padding:10px 0;font-size:13px"><b>В простое сейчас</b>' + DIDLE.map(x => '<div data-idle="' + esc(x.rig) + '" style="margin-top:6px"><b>' + esc(x.rig) + "</b> с " + smName(x) + ": " + esc(x.reason) + " · " + esc(x.by) + ", " + esc(x.at) + ' <button class="btn dsOff" style="padding:4px 10px">Снять отметку</button><div class="dcErr" role="alert" style="color:var(--red)"></div></div>').join("") +
     '<div class="note">Отметка закончится сама, когда по станку придёт журнал или осмотр.</div></div>';
+  if (away.length) h += '<div style="border-top:1px solid var(--border);padding:10px 0;font-size:13px"><b>Переданы, не проверяются</b>' + away.map(a => '<div data-away="' + esc(a.rig) + '" style="margin-top:6px"><b>' + esc(a.rig) + "</b> " + (a.from ? "с " + ddmmyyyy(a.from) : "давно") + ": " + esc(a.place) + " · " + esc(a.by) + ", " + esc(a.at) +
+    '<div style="margin-top:4px">Снова проверять с <input type="date" class="daBack" aria-label="Дата возврата ' + esc(a.rig) + '" max="' + today + '" value="' + today + '" style="width:auto"> <button class="btn daRet" style="padding:4px 10px">Вернуть</button></div><div class="dcErr" role="alert" style="color:var(--red)"></div></div>').join("") +
+    '<div class="note">Журналы и осмотры с нового места станок не возвращают. Если передача отмечена по ошибке, верните станок датой передачи.</div></div>';
   open.forEach(d => {
     const n = d.missed.length + d.wrong.length, sl = (d.silent || []).length, id = d.idle || [];
     h += '<div data-day="' + esc(d.day) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + ddmmyyyy(d.day) + "</b> " + (sl ? '<span class="tag r">нет сигналов: ' + sl + "</span> " : "") + (n ? '<span class="tag r">замечаний: ' + n + "</span>" : sl ? "" : '<span class="tag g">замечаний нет</span>') +
@@ -674,6 +683,24 @@ function renderDayCheck() {
     box.querySelector(".dsOne").onclick = () => saveIdle(box, false);
     box.querySelector(".dsOpen").onclick = () => saveIdle(box, true);
   });
+  host.querySelectorAll("[data-rig]").forEach(box => {
+    const sh = box.querySelector(".daShow"), b = box.querySelector(".daBox"); if (!sh) return;
+    const show = on => { b.classList.toggle("hidden", !on); sh.setAttribute("aria-expanded", on); };
+    show(!!box.querySelector(".daTo").value);
+    const old = box.querySelector(".daOld"); old.onchange = () => { box.querySelector(".daDay").disabled = old.checked; }; old.onchange();
+    sh.onclick = () => { const on = b.classList.contains("hidden"); show(on); if (on) box.querySelector(".daTo").focus(); };
+    box.querySelector(".daSave").onclick = () => {
+      const to = box.querySelector(".daTo").value.trim(), day = box.querySelector(".daOld").checked ? "" : box.querySelector(".daDay").value, err = box.querySelector(".dcErr");
+      if (to.length < 3) { err.textContent = "Напишите, куда передан станок."; box.querySelector(".daTo").focus(); return; }
+      if (!day && !box.querySelector(".daOld").checked) { err.textContent = "Укажите дату передачи или отметьте «давно»."; return; }
+      sendIdle(box, { action: "saveDrillAway", rig: box.dataset.rig, place: to, day: day });
+    };
+  });
+  host.querySelectorAll("[data-away]").forEach(box => { box.querySelector(".daRet").onclick = () => {
+    const day = box.querySelector(".daBack").value;
+    if (!day) { box.querySelector(".dcErr").textContent = "Укажите дату возврата."; return; }
+    sendIdle(box, { action: "saveDrillAway", rig: box.dataset.away, back: true, day: day });
+  }; });
   host.querySelectorAll("[data-idle]").forEach(box => { box.querySelector(".dsOff").onclick = () => sendIdle(box, { rig: box.dataset.idle, cancel: true }); });
 }
 function saveIdle(box, open) {
@@ -767,10 +794,10 @@ function renderSum() {
     const idx = {}; allShifts().forEach(s => { idx[s.equipmentId + "|" + s.date + "|" + s.smena] = (idx[s.equipmentId + "|" + s.date + "|" + s.smena] || 0) + num(s.metersDrilled) + num(s.metersRedrill); });
     const has = {}; allShifts().forEach(s => { has[s.equipmentId + "|" + s.date + "|" + s.smena] = 1; });
     const mi = {}; miss.forEach(x => { mi[x.rig + "|" + x.date + "|" + x.smena] = 1; });
-    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — журнала нет: простой станка отмечается вверху, в проверке за сутки. Зелёная — сдана, в клетке метры. Красная — станок осмотрен, а смена не сдана.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
+    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — журнала нет: простой станка отмечается вверху, в проверке за сутки. П — станок передан. Зелёная — сдана, в клетке метры. Красная — станок осмотрен, а смена не сдана.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
     h += '<div class="gc h"></div>' + days.map(d => '<div class="gc h" style="grid-column:span 2">' + ddmm(d) + '</div>').join("");
     h += '<div class="gc h"></div>' + days.map(() => '<div class="gc h">Н</div><div class="gc h">Д</div>').join("");
-    gridRigs.forEach(r => { h += '<div class="gc rl">' + esc(r) + "</div>" + days.map(d => [1, 2].map(sm => { const k = r + "|" + d + "|" + sm; return has[k] ? '<div class="gc ok">' + Math.round(idx[k]) + "</div>" : mi[k] ? '<div class="gc" style="background:#DC2626;color:#fff;font-weight:800">!</div>' : '<div class="gc">·</div>'; }).join("")).join(""); });
+    gridRigs.forEach(r => { h += '<div class="gc rl">' + esc(r) + "</div>" + days.map(d => [1, 2].map(sm => { const k = r + "|" + d + "|" + sm; return has[k] ? '<div class="gc ok">' + Math.round(idx[k]) + "</div>" : mi[k] ? '<div class="gc" style="background:#DC2626;color:#fff;font-weight:800">!</div>' : isAway(r, d) ? '<div class="gc" title="Станок передан">П</div>' : '<div class="gc">·</div>'; }).join("")).join(""); });
     h += "</div></div></div>";
   }
   $("v-sum").innerHTML = h;
