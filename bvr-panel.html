@@ -135,6 +135,45 @@ const headFor = rig => { const h = JOURNAL_HEAD.slice(); if (hasSwap(rig)) { con
 const cellsFor = (rig, cells) => { if (!hasSwap(rig)) return cells; const c = cells.slice(); const t = c[6]; c[6] = c[7]; c[7] = t; return c; };
 const rigNo = id => String(id || "").replace(/^\D+/, "");   // DR702 -> 702 (имя листа журнала)
 
+// ── контроль сдачи смен ──
+// Станок осмотрен, а смены в журнале нет — смену забыли сдать. Осмотр делают в начале смены или чуть раньше неё,
+// поэтому осмотр относим к смене, которая идёт через час после него. Смену ждём ещё 3 часа после её конца.
+const CTL_GRACE_H = 3, CTL_LATE_H = 10;
+const isoMs = (iso, h) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10), h || 0);   // время Алматы как UTC
+const shiftStartMs = (date, smena) => isoMs(date, Number(smena) === 1 ? 19 : 7);
+function shiftAtMs(ms) {
+  const d = new Date(ms), h = d.getUTCHours(), iso = d.toISOString().slice(0, 10);
+  return h >= 19 ? { date: iso, smena: 1 } : h < 7 ? { date: addDays(iso, -1), smena: 1 } : { date: iso, smena: 2 };
+}
+function ruMs(v) { const m = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{1,2}):(\d{2})/.exec(String(v || "")); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]) : NaN; }
+function nowAlmatyMs() { const p = {}; new Intl.DateTimeFormat("en-CA", { timeZone: CFG.TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; }); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); }
+// insp: [{equipmentId, at: «ГГГГ-ММ-ДД ЧЧ:ММ», empName}]; возвращает закрытые смены с осмотром и без записи
+function missedShifts(shifts, insp, from, to, now) {
+  const have = {}, out = {};
+  shifts.forEach(s => { have[s.equipmentId + "|" + s.date + "|" + Number(s.smena)] = 1; });
+  insp.forEach(i => {
+    const at = Date.parse(String(i.at).replace(" ", "T") + ":00Z"); if (!isFinite(at)) return;
+    const x = shiftAtMs(at + 3600000), k = i.equipmentId + "|" + x.date + "|" + x.smena;
+    if (x.date < from || x.date > to || have[k] || now < shiftStartMs(x.date, x.smena) + (12 + CTL_GRACE_H) * 3600000) return;
+    if (!out[k] || i.at < out[k].at) out[k] = { rig: i.equipmentId, date: x.date, smena: x.smena, name: i.empName, at: i.at };
+  });
+  return Object.keys(out).map(k => out[k]).sort((a, b) => a.date === b.date ? (b.smena - a.smena || a.rig.localeCompare(b.rig)) : (a.date < b.date ? 1 : -1));
+}
+// Запись сдана до начала своей смены, намного позже её конца, либо у машиниста две разные записи в одной смене — вероятна чужая дата.
+// Запись, исправленную через сутки и позже после сдачи, считаем проверенной.
+function wrongDateShifts(shifts) {
+  const n = {}; const key = s => [s.equipmentId, s.date, Number(s.smena), kpPk(s.empName)].join("|");
+  const hasHole = s => (s.holes || []).length > 0;
+  shifts.forEach(s => { if (hasHole(s)) n[key(s)] = (n[key(s)] || 0) + 1; });
+  return shifts.map(s => {
+    const c = ruMs(s.createdAt), u = ruMs(s.updatedAt), st = shiftStartMs(s.date, s.smena); if (!isFinite(c)) return null;
+    if (isFinite(u) && u - c >= 86400000) return null;
+    const why = c < st ? "сдана до начала этой смены" : c > st + (12 + CTL_LATE_H) * 3600000 ? "сдана намного позже этой смены" : "";
+    if (!why) return null;
+    return { s: s, why: why + (n[key(s)] > 1 ? ", у машиниста две записи в одной смене" : "") };
+  }).filter(Boolean).sort((a, b) => a.s.date < b.s.date ? 1 : a.s.date > b.s.date ? -1 : 0);
+}
+
 // Все сданные записи по одному станку на (дата, смена) сливаются в одну строку журнала.
 function mergeShifts(list) {
   const m = {};
@@ -239,11 +278,13 @@ let DUPS = [], SUSP = [];
 function dedupSys(sys) {
   const grp = {}, drop = {};
   sys.forEach(s => { const k = s.equipmentId + "|" + s.date + "|" + s.smena + "|" + kpPk(s.empName); (grp[k] = grp[k] || []).push(s); });
+  // номера скважин в разных блоках повторяются, поэтому скважину определяют номер и блок
+  const hid = (s, h) => String(h.n) + "|" + String(h.block || ((s.blockList || []).length === 1 ? s.blockList[0] : ""));
   Object.keys(grp).forEach(k => {
     const g = grp[k]; if (g.length < 2) return;
     g.forEach(a => {
-      const na = (a.holes || []).map(h => String(h.n)); if (!na.length) return;
-      const b = g.find(x => x !== a && !drop[x.shiftId] && String(x.createdAt || "") >= String(a.createdAt || "") && (x.createdAt !== a.createdAt || x.shiftId > a.shiftId) && na.every(n => (x.holes || []).some(h => String(h.n) === n)));
+      const na = (a.holes || []).map(h => hid(a, h)); if (!na.length) return;
+      const b = g.find(x => x !== a && !drop[x.shiftId] && String(x.createdAt || "") >= String(a.createdAt || "") && (x.createdAt !== a.createdAt || x.shiftId > a.shiftId) && na.every(n => (x.holes || []).some(h => hid(x, h) === n)));
       if (b) drop[a.shiftId] = b.shiftId;
     });
   });
@@ -252,9 +293,9 @@ function dedupSys(sys) {
   SUSP = [];
   Object.keys(grp).forEach(k => {
     const g = grp[k].filter(x => !drop[x.shiftId]); if (g.length < 2) return;
-    const cnt = {}; g.forEach(x => new Set((x.holes || []).map(h => String(h.n))).forEach(n => { cnt[n] = (cnt[n] || 0) + 1; }));
+    const cnt = {}; g.forEach(x => new Set((x.holes || []).map(h => hid(x, h))).forEach(n => { cnt[n] = (cnt[n] || 0) + 1; }));
     const same = Object.keys(cnt).filter(n => cnt[n] > 1);
-    if (same.length) SUSP.push({ rig: g[0].equipmentId, date: g[0].date, smena: g[0].smena, name: g[0].empName, holes: same.sort((a, b) => a - b), n: g.length });
+    if (same.length) SUSP.push({ rig: g[0].equipmentId, date: g[0].date, smena: g[0].smena, name: g[0].empName, holes: same.map(k => k.split("|")[0]).sort((a, b) => a - b), n: g.length });
   });
   return sys.filter(s => !drop[s.shiftId]);
 }
@@ -306,7 +347,7 @@ async function load() {
     const data = await fetch(url).then(r => r.json());
     if (!Array.isArray(data)) throw new Error(data && data.error ? data.error : "ответ сервера не распознан");
     SHIFTS = data.map(s => Object.assign({}, s, { smena: Number(s.smena) }));
-    THIST = null; THIST_P = null;   // история для часов инструмента перечитается при следующем показе вкладки
+    CTL_KEY = ""; THIST = null; THIST_P = null;   // история для часов инструмента перечитается при следующем показе вкладки
     msg("");
     $("loadInfo").textContent = "Обновлено " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: CFG.TZ }) + " · смен: " + SHIFTS.length;
   } catch (e) {
@@ -555,9 +596,35 @@ function render() {
 }
 
 // ═════════ Сводка ═════════
+// Осмотры за период нужны сводке только для контроля сдачи; грузятся после смен, сводку не задерживают
+let CTL = null, CTL_KEY = "", ctlBusy = "";
+async function loadCtl() {
+  const from = $("fFrom").value, to = $("fTo").value, key = from + "|" + to;
+  if (CTL_KEY === key || ctlBusy === key || daysBetween(from, to).length > 35) return;
+  ctlBusy = key; let r = null;
+  try { r = await fetchInsp(from, addDays(to, 1), "", true); } catch (e) { r = null; }
+  if (ctlBusy !== key) return;   // пока грузили, период сменили
+  ctlBusy = ""; CTL = r; CTL_KEY = key;
+  if (curTab === "sum") renderSum();
+}
+function ctlMissed() {
+  const from = $("fFrom").value, to = $("fTo").value, rig = $("fRig").value, sm = $("fSmena").value;
+  if (!CTL || CTL_KEY !== from + "|" + to) return [];
+  return missedShifts(allShifts(), CTL, from, to, nowAlmatyMs()).filter(x => (!rig || x.rig === rig) && (!sm || String(x.smena) === sm));
+}
+function ctlHtml(miss) {
+  const nm = x => esc(x.rig) + (x.smena === 1 ? " ночь " : " день ") + ddmm(x.date);
+  const wrong = wrongDateShifts(filtered().filter(s => s.source !== "journal"));
+  let h = "";
+  if (miss.length) h += '<div class="warnbox" id="ctlMiss" style="background:#FEF2F2;border-color:#DC2626;color:#7F1D1D"><b>Смены не сданы: ' + miss.length + "</b>. Станок осмотрен, а журнала бурения за смену нет.<br>" + miss.slice(0, 20).map(x => nm(x) + " — " + esc(x.name) + ", осмотр в " + esc(x.at.slice(11, 16))).join("<br>") + (miss.length > 20 ? "<br>и ещё " + (miss.length - 20) : "") + "</div>";
+  if (wrong.length) h += '<div class="warnbox" id="ctlWrong"><b>Проверьте дату смены: ' + wrong.length + "</b>. Исправить можно на вкладке «Смены».<br>" + wrong.slice(0, 10).map(x => nm({ rig: x.s.equipmentId, smena: Number(x.s.smena), date: x.s.date }) + " — " + esc(x.s.empName) + ", сдана " + esc(x.s.createdAt) + ": " + esc(x.why)).join("<br>") + (wrong.length > 10 ? "<br>и ещё " + (wrong.length - 10) : "") + "</div>";
+  return h;
+}
+
 function renderSum() {
-  const list = filtered(), t = totals(list);
-  let h = (DUPS.length ? '<div class="warnbox">Повторно отправленные смены не учтены (оставлена более полная запись): ' + DUPS.map(d => esc(d.equipmentId) + " " + ddmm(d.date) + (d.smena === 1 ? " ночь" : " день") + " · " + esc(d.empName) + " · " + fmt(num(d.metersDrilled), 1) + ' м').join("; ") + '. Запись-дубль остаётся в базе.</div>' : "") + (SUSP.length ? '<div class="warnbox">Возможный дубль (записи одной смены с общими скважинами, метры могут быть посчитаны дважды): ' + SUSP.map(d => esc(d.rig) + " " + ddmm(d.date) + (d.smena === 1 ? " ночь" : " день") + " · " + esc(d.name) + " · общие скв. №" + esc(d.holes.join(", №"))).join("; ") + '. Откройте вкладку «Смены», сверьте и удалите лишнюю запись.</div>' : "") + '<div class="kpis">' +
+  const list = filtered(), t = totals(list), miss = ctlMissed();
+  loadCtl();
+  let h = ctlHtml(miss) + (DUPS.length ? '<div class="warnbox">Повторно отправленные смены не учтены (оставлена более полная запись): ' + DUPS.map(d => esc(d.equipmentId) + " " + ddmm(d.date) + (d.smena === 1 ? " ночь" : " день") + " · " + esc(d.empName) + " · " + fmt(num(d.metersDrilled), 1) + ' м').join("; ") + '. Запись-дубль остаётся в базе.</div>' : "") + (SUSP.length ? '<div class="warnbox">Возможный дубль (записи одной смены с общими скважинами, метры могут быть посчитаны дважды): ' + SUSP.map(d => esc(d.rig) + " " + ddmm(d.date) + (d.smena === 1 ? " ночь" : " день") + " · " + esc(d.name) + " · общие скв. №" + esc(d.holes.join(", №"))).join("; ") + '. Откройте вкладку «Смены», сверьте и удалите лишнюю запись.</div>' : "") + '<div class="kpis">' +
     '<div class="kpi"><span>Смен в периоде</span><b>' + t.shifts + '</b></div>' +
     '<div class="kpi"><span>Обурено, п/м</span><b>' + fmt(t.mH, 1) + '</b><small>' + fmt(t.holes) + ' скв.</small></div>' +
     '<div class="kpi"><span>Перебур, п/м</span><b>' + fmt(t.mI, 1) + '</b><small>' + fmt(t.redrill) + ' скв. · ' + fmt(t.pctRe, 1) + ' % метров</small></div>' +
@@ -601,10 +668,11 @@ function renderSum() {
     const gridRigs = $("fRig").value ? [$("fRig").value] : RIGS;
     const idx = {}; allShifts().forEach(s => { idx[s.equipmentId + "|" + s.date + "|" + s.smena] = (idx[s.equipmentId + "|" + s.date + "|" + s.smena] || 0) + num(s.metersDrilled) + num(s.metersRedrill); });
     const has = {}; allShifts().forEach(s => { has[s.equipmentId + "|" + s.date + "|" + s.smena] = 1; });
-    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — смена не сдана (станок мог стоять). Зелёная — сдана, в клетке метры.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
+    const mi = {}; miss.forEach(x => { mi[x.rig + "|" + x.date + "|" + x.smena] = 1; });
+    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — смена не сдана (станок мог стоять). Зелёная — сдана, в клетке метры. Красная — станок осмотрен, а смена не сдана.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
     h += '<div class="gc h"></div>' + days.map(d => '<div class="gc h" style="grid-column:span 2">' + ddmm(d) + '</div>').join("");
     h += '<div class="gc h"></div>' + days.map(() => '<div class="gc h">Н</div><div class="gc h">Д</div>').join("");
-    gridRigs.forEach(r => { h += '<div class="gc rl">' + esc(r) + "</div>" + days.map(d => [1, 2].map(sm => { const k = r + "|" + d + "|" + sm; return has[k] ? '<div class="gc ok">' + Math.round(idx[k]) + "</div>" : '<div class="gc">·</div>'; }).join("")).join(""); });
+    gridRigs.forEach(r => { h += '<div class="gc rl">' + esc(r) + "</div>" + days.map(d => [1, 2].map(sm => { const k = r + "|" + d + "|" + sm; return has[k] ? '<div class="gc ok">' + Math.round(idx[k]) + "</div>" : mi[k] ? '<div class="gc" style="background:#DC2626;color:#fff;font-weight:800">!</div>' : '<div class="gc">·</div>'; }).join("")).join(""); });
     h += "</div></div></div>";
   }
   $("v-sum").innerHTML = h;

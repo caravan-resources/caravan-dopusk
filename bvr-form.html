@@ -785,6 +785,8 @@ $("submitBtn").onclick = async () => {
   if (doubt && EDIT_ID && doubt.future) { eb.textContent = shiftTitle(S.date, S.smena) + ": эта смена ещё не началась. У ночной смены ставится дата, когда она началась."; eb.style.display = "block"; return; }
   // Машинист (back=1) мог открыть вчерашнюю запись и вписать в неё новую смену: прежние скважины так терялись
   if (doubt && EDIT_ID && params.get("back") && !confirm("Вы меняете уже сданную смену: " + shiftTitle(S.date, S.smena) + ".\n\nОК — сохранить правку в ней.\nОтмена — не сохранять. Новую смену сдавайте через «Журнал бурения» в карточке станка.")) return;
+  const lost = EDIT_ID && shiftMeta ? (shiftMeta.holes || []).filter(o => !S.holes.some(h => String(h.n) === String(o.n) && String(h.block || "") === String(o.block || ""))) : [];
+  if (lost.length > 2 && !confirm("Правка уберёт из сданной смены " + lost.length + " скв.: №" + lost.slice(0, 12).map(h => h.n).join(", ") + (lost.length > 12 ? " и другие" : "") + ".\n\nОК — убрать.\nОтмена — не сохранять. Другую смену сдавайте отдельной записью.")) return;
   if (doubt && !EDIT_ID) {
     const pick = await askShift(doubt);
     if (!pick) return;
