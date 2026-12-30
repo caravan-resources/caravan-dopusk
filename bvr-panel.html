@@ -329,7 +329,7 @@ function msg(t, kind) { $("msg").innerHTML = t ? '<div class="warnbox"' + (kind 
 async function init() {
   setPeriod("14");
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { setPeriod(b.dataset.q); load(); });
-  $("btnLoad").onclick = () => { load(); if (![...document.querySelectorAll(".dcTxt")].some(i => i.value.trim())) loadDayCheck(); };
+  $("btnLoad").onclick = () => { load(); loadDayCheck(); };
   ["fRig", "fSmena"].forEach(id => $(id).onchange = render);
   document.querySelectorAll("#tabs .tab").forEach(t => t.onclick = () => {
     curTab = t.dataset.t; document.querySelectorAll("#tabs .tab").forEach(x => x.classList.toggle("on", x === t));
@@ -616,12 +616,13 @@ function ctlMissed() {
 }
 // ── ежесуточная проверка мастером БВР ──
 // Список готовит сервер (getDrillChecks): закрытые сутки за неделю с несданными сменами, сомнительными датами и отметкой мастера.
-// Карточка живёт отдельно от сводки, чтобы её перерисовка не стирала недописанный ответ.
-let DCHK = null;
+// Станок без журнала, осмотра и отметки «в простое» — тревога: молчание простоем не считается.
+// Карточка живёт отдельно от сводки; недописанные ответы при перерисовке переносятся.
+let DCHK = null, DIDLE = [];
 async function loadDayCheck() {
   let r = null;
   try { r = await fetch(CFG.SHEET_URL + "?action=getDrillChecks").then(x => x.json()); } catch (e) { r = null; }
-  if (r && r.ok && Array.isArray(r.days)) { DCHK = r.days; renderDayCheck(); }
+  if (r && r.ok && Array.isArray(r.days)) { DCHK = r.days; DIDLE = r.idle || []; renderDayCheck(); }
   else if (DCHK) msg("Не удалось обновить ежесуточную проверку, показан прежний список.", "err");
   else $("dayCheck").innerHTML = "";   // сервер ещё не обновлён или нет связи
 }
@@ -629,38 +630,74 @@ function renderDayCheck() {
   const host = $("dayCheck"), open = DCHK.filter(d => !d.check);
   if (!DCHK.length) { host.innerHTML = ""; return; }
   const nm = x => "<b>" + esc(x.rig) + (x.smena === 1 ? " ночь" : " день") + "</b>";
-  let by = ""; try { by = localStorage.getItem("bvr.checkBy") || ""; } catch (e) {}
-  let h = '<div class="card"' + (open.length ? ' style="border:2px solid var(--red)"' : "") + '><h3>Проверка смен за сутки ' + (open.length ? '<span class="tag r">не проверено: ' + open.length + "</span>" : '<span class="tag g">всё проверено</span>') + "</h3>" +
+  const smName = x => ddmm(x.day) + (x.smena === 1 ? " ночь" : " день");
+  let by = $("dcBy") ? $("dcBy").value : ""; if (!by) try { by = localStorage.getItem("bvr.checkBy") || ""; } catch (e) {}
+  const keep = {}; host.querySelectorAll("[data-keep]").forEach(i => { keep[i.dataset.keep] = i.type === "checkbox" ? i.checked : i.value; });
+  const silent = {};
+  DCHK.slice().reverse().forEach(d => (d.silent || []).forEach(x => { (silent[x.rig] = silent[x.rig] || []).push({ day: d.day, smena: x.smena }); }));
+  const alarm = Object.keys(silent).sort();
+  let h = '<div class="card"' + (open.length || alarm.length ? ' style="border:2px solid var(--red)"' : "") + '><h3>Проверка смен за сутки ' + (open.length ? '<span class="tag r">не проверено: ' + open.length + "</span>" : '<span class="tag g">всё проверено</span>') + "</h3>" +
     '<div class="note">Проверяет мастер БВР каждый день после 10:00. Сутки: день и ночь с одной датой начала.</div>';
-  if (open.length) h += '<div style="margin:8px 0"><label for="dcBy" style="font-size:12px;font-weight:800">Проверил (фамилия)</label><br><input id="dcBy" maxlength="80" value="' + esc(by) + '" style="width:260px;max-width:100%"></div>';
+  if (open.length || alarm.length || DIDLE.length) h += '<div style="margin:8px 0"><label for="dcBy" style="font-size:12px;font-weight:800">Проверил (фамилия)</label><br><input id="dcBy" maxlength="80" value="' + esc(by) + '" style="width:260px;max-width:100%"></div>';
+  if (alarm.length) h += '<div class="warnbox" style="background:#FEF2F2;border-color:#DC2626;color:#7F1D1D"><b>Тревога: нет сигналов от станков (' + alarm.length + ")</b>. Нет ни журнала, ни осмотра, ни отметки о простое. Если станок работал, пусть буровик сдаст смену. Если стоял, отметьте простой.</div>" +
+    alarm.map(rig => '<div data-rig="' + esc(rig) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + esc(rig) + '</b><div style="display:flex;gap:6px 14px;flex-wrap:wrap;margin:6px 0">' +
+      silent[rig].map(x => '<label style="font-size:13px"><input type="checkbox" class="dsSm" checked style="width:auto" data-day="' + x.day + '" data-smena="' + x.smena + '" data-keep="' + esc(rig + "|" + x.day + "|" + x.smena) + '"> ' + smName(x) + "</label>").join("") +
+      '</div><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="dsWhy" maxlength="300" data-keep="' + esc(rig) + '" aria-label="Причина простоя ' + esc(rig) + '" placeholder="Причина: ремонт, нет фронта работ, перегон" style="flex:1;min-width:220px">' +
+      '<button class="btn btn-gold dsOne">Стоял в эти смены</button><button class="btn btn-gold dsOpen">Стоит до сих пор</button></div><div class="dcErr" role="alert" style="color:var(--red);font-size:13px;margin-top:5px"></div></div>').join("");
+  if (DIDLE.length) h += '<div style="border-top:1px solid var(--border);padding:10px 0;font-size:13px"><b>В простое сейчас</b>' + DIDLE.map(x => '<div data-idle="' + esc(x.rig) + '" style="margin-top:6px"><b>' + esc(x.rig) + "</b> с " + smName(x) + ": " + esc(x.reason) + " · " + esc(x.by) + ", " + esc(x.at) + ' <button class="btn dsOff" style="padding:4px 10px">Снять отметку</button><div class="dcErr" role="alert" style="color:var(--red)"></div></div>').join("") +
+    '<div class="note">Отметка закончится сама, когда по станку придёт журнал или осмотр.</div></div>';
   open.forEach(d => {
-    const n = d.missed.length + d.wrong.length;
-    h += '<div data-day="' + esc(d.day) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + ddmmyyyy(d.day) + "</b> " + (n ? '<span class="tag r">замечаний: ' + n + "</span>" : '<span class="tag g">замечаний нет</span>') +
+    const n = d.missed.length + d.wrong.length, sl = (d.silent || []).length, id = d.idle || [];
+    h += '<div data-day="' + esc(d.day) + '" style="border-top:1px solid var(--border);padding:10px 0"><b>' + ddmmyyyy(d.day) + "</b> " + (sl ? '<span class="tag r">нет сигналов: ' + sl + "</span> " : "") + (n ? '<span class="tag r">замечаний: ' + n + "</span>" : sl ? "" : '<span class="tag g">замечаний нет</span>') +
+      (id.length ? '<div style="font-size:13px;margin-top:5px;color:#64748B">В простое: ' + id.map(x => esc(x.rig) + (x.smena === 1 ? " ночь" : " день") + " (" + esc(x.reason) + ")").join(", ") + "</div>" : "") +
       d.missed.map(x => '<div style="font-size:13px;margin-top:5px">' + nm(x) + ": смена не сдана. Осмотр в " + esc(String(x.at).slice(11, 16)) + ", " + esc(x.name) + "</div>").join("") +
       d.wrong.map(x => '<div style="font-size:13px;margin-top:5px">' + nm(x) + ": проверьте дату. " + esc(x.name) + ", " + esc(x.why) + " (" + esc(x.createdAt) + ")</div>").join("") +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + (n ? '<input class="dcTxt" maxlength="500" aria-label="Что сделано по замечаниям" placeholder="Что сделано: буровик сдаст, станок стоял, дата исправлена" style="flex:1;min-width:220px">' : "") +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' + (n ? '<input class="dcTxt" maxlength="500" data-keep="' + esc(d.day) + '" aria-label="Что сделано по замечаниям" placeholder="Что сделано: буровик сдаст, станок стоял, дата исправлена" style="flex:1;min-width:220px">' : "") +
       '<button class="btn btn-gold dcOk">Проверил</button></div><div class="dcErr" role="alert" style="color:var(--red);font-size:13px;margin-top:5px"></div></div>';
   });
   const done = DCHK.filter(d => d.check);
   if (done.length) h += '<details style="font-size:13px"><summary>Проверено суток: ' + done.length + "</summary>" + done.map(d => '<div style="margin-top:5px"><b>' + ddmm(d.day) + "</b> · " + esc(d.check.by) + ", " + esc(d.check.at) + (d.check.comment ? " · " + esc(d.check.comment) : "") + "</div>").join("") + "</details>";
   host.innerHTML = h + "</div>";
-  host.querySelectorAll("[data-day]").forEach(box => { box.querySelector(".dcOk").onclick = () => saveDayCheck(box); });
+  host.querySelectorAll("[data-keep]").forEach(i => { const v = keep[i.dataset.keep]; if (v !== undefined) { if (i.type === "checkbox") i.checked = v; else i.value = v; } });
+  host.querySelectorAll("div[data-day]").forEach(box => { box.querySelector(".dcOk").onclick = () => saveDayCheck(box); });
+  host.querySelectorAll("[data-rig]").forEach(box => {
+    box.querySelector(".dsOne").onclick = () => saveIdle(box, false);
+    box.querySelector(".dsOpen").onclick = () => saveIdle(box, true);
+  });
+  host.querySelectorAll("[data-idle]").forEach(box => { box.querySelector(".dsOff").onclick = () => sendIdle(box, { rig: box.dataset.idle, cancel: true }); });
+}
+function saveIdle(box, open) {
+  const err = box.querySelector(".dcErr"), why = box.querySelector(".dsWhy"), shifts = [...box.querySelectorAll(".dsSm")].filter(i => i.checked).map(i => ({ day: i.dataset.day, smena: Number(i.dataset.smena) }));
+  if (!shifts.length) { err.textContent = "Отметьте хотя бы одну смену."; return; }
+  if (why.value.trim().length < 3) { err.textContent = "Напишите причину простоя."; why.focus(); return; }
+  return sendIdle(box, { rig: box.dataset.rig, shifts: shifts, open: open, reason: why.value.trim() });
+}
+async function sendIdle(box, d) {
+  const by = $("dcBy").value.trim(), err = box.querySelector(".dcErr"), bs = box.querySelectorAll("button");
+  err.textContent = "";
+  if (!by) { err.textContent = "Укажите фамилию проверившего."; $("dcBy").focus(); return; }
+  try { localStorage.setItem("bvr.checkBy", by); } catch (e) {}
+  bs.forEach(b => { b.disabled = true; });
+  let r = null;
+  try { r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify(Object.assign({ action: "saveDrillIdle", by: by }, d)) }).then(x => x.json()); } catch (e) { r = null; }
+  if (r && r.ok) await loadDayCheck();
+  bs.forEach(b => { b.disabled = false; });
+  if (!r || !r.ok) err.textContent = r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите.";
 }
 async function saveDayCheck(box) {
   const by = $("dcBy").value.trim(), t = box.querySelector(".dcTxt"), err = box.querySelector(".dcErr"), b = box.querySelector(".dcOk"), comment = t ? t.value.trim() : "";
   err.textContent = "";
   if (!by) { err.textContent = "Укажите фамилию проверившего."; $("dcBy").focus(); return; }
+  const cur = DCHK.find(x => x.day === box.dataset.day);
+  if (cur && (cur.silent || []).length) { err.textContent = "Сначала разберите тревогу: по станкам без сигналов нужен журнал или отметка о простое."; return; }
   if (t && !comment) { err.textContent = "Напишите, что сделано по замечаниям."; t.focus(); return; }
   try { localStorage.setItem("bvr.checkBy", by); } catch (e) {}
   b.disabled = true; b.textContent = "Сохраняю…";
   let r = null;
   try { r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "saveDrillCheck", day: box.dataset.day, by: by, comment: comment }) }).then(x => x.json()); } catch (e) { r = null; }
   if (!r || !r.ok) { b.disabled = false; b.textContent = "Проверил"; err.textContent = r && r.error ? r.error : "Нет связи, отметка не сохранена. Повторите."; return; }
-  // ответы, начатые по другим суткам, не теряем
-  const keep = {}; document.querySelectorAll("#dayCheck [data-day]").forEach(x => { const i = x.querySelector(".dcTxt"); if (i && x !== box) keep[x.dataset.day] = i.value; });
   const d = DCHK.find(x => x.day === box.dataset.day); if (d) d.check = { by: by, at: "только что", comment: comment };
   renderDayCheck();
-  document.querySelectorAll("#dayCheck [data-day]").forEach(x => { const i = x.querySelector(".dcTxt"); if (i && keep[x.dataset.day]) i.value = keep[x.dataset.day]; });
 }
 
 function ctlHtml(miss) {
@@ -720,7 +757,7 @@ function renderSum() {
     const idx = {}; allShifts().forEach(s => { idx[s.equipmentId + "|" + s.date + "|" + s.smena] = (idx[s.equipmentId + "|" + s.date + "|" + s.smena] || 0) + num(s.metersDrilled) + num(s.metersRedrill); });
     const has = {}; allShifts().forEach(s => { has[s.equipmentId + "|" + s.date + "|" + s.smena] = 1; });
     const mi = {}; miss.forEach(x => { mi[x.rig + "|" + x.date + "|" + x.smena] = 1; });
-    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — смена не сдана (станок мог стоять). Зелёная — сдана, в клетке метры. Красная — станок осмотрен, а смена не сдана.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
+    h += '<div class="card"><h3>Сдача смен (Н — ночь, Д — день)</h3><div class="note">Серая клетка — журнала нет: простой станка отмечается вверху, в проверке за сутки. Зелёная — сдана, в клетке метры. Красная — станок осмотрен, а смена не сдана.</div><div style="overflow:auto"><div class="grid" style="grid-template-columns:70px repeat(' + (days.length * 2) + ',34px)">';
     h += '<div class="gc h"></div>' + days.map(d => '<div class="gc h" style="grid-column:span 2">' + ddmm(d) + '</div>').join("");
     h += '<div class="gc h"></div>' + days.map(() => '<div class="gc h">Н</div><div class="gc h">Д</div>').join("");
     gridRigs.forEach(r => { h += '<div class="gc rl">' + esc(r) + "</div>" + days.map(d => [1, 2].map(sm => { const k = r + "|" + d + "|" + sm; return has[k] ? '<div class="gc ok">' + Math.round(idx[k]) + "</div>" : mi[k] ? '<div class="gc" style="background:#DC2626;color:#fff;font-weight:800">!</div>' : '<div class="gc">·</div>'; }).join("")).join(""); });
