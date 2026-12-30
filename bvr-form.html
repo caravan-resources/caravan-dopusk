@@ -89,6 +89,7 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
       </div>
       <label class="lb">Смена</label>
       <div class="seg mb" id="segSmena"><button data-v="1">Ночь (1)</button><button data-v="2">День (2)</button></div>
+      <div class="mb" id="shiftHint" style="font-size:14px;font-weight:700"></div>
       <label class="lb">Оператор</label>
       <div id="empBox" class="mb"></div>
       <div class="row">
@@ -178,6 +179,8 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
   </div>
 </div>
 
+<div id="shiftAsk" style="display:none;position:fixed;inset:0;background:rgba(13,27,62,.6);z-index:100;align-items:center;justify-content:center;padding:16px"></div>
+
 <script src="outbox.js"></script>
 <script src="bvr-plan.js"></script>
 <script>
@@ -209,14 +212,52 @@ function fmt(n, d) { return (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).
 
 // Дата и смена по времени Алматы. Ночь (19:00–07:00) = смена 1, день (07:00–19:00) = смена 2.
 // Дата смены — дата её НАЧАЛА: ночь, начавшаяся 31.10 в 19:00, записывается как 31.10 даже после полуночи.
-function shiftNow() {
+function shiftNow(at) {
   const f = new Intl.DateTimeFormat("en-CA", { timeZone: CFG.TZ, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", hourCycle:"h23" });
-  const p = {}; f.formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+  const p = {}; f.formatToParts(at || new Date()).forEach(x => { p[x.type] = x.value; });
   const h = Number(p.hour);
   let date = p.year + "-" + p.month + "-" + p.day, smena = 2;
   if (h >= 19) smena = 1;
   else if (h < 7) { smena = 1; const d = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day))); d.setUTCDate(d.getUTCDate() - 1); date = d.toISOString().slice(0, 10); }
   return { date: date, smena: smena };
+}
+
+// ── проверка даты и смены при сдаче ──
+// Дата и смена ставятся при ОТКРЫТИИ журнала. Дневной машинист открывает его около 06:50, когда ещё идёт ночь,
+// и день уходил как «ночь вчера»; ночной ставил дату утра вместо даты начала. Поэтому при сдаче сверяем выбор с часами.
+const SUBMIT_LAG_H = 3;   // смену сдают в конце или в первые часы после: сдаваемая смена — та, что шла 3 часа назад
+function shiftDateAdd(date, days) { const d = new Date(date + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
+function shiftStartKey(date, smena) { return date + (Number(smena) === 1 ? " 19:00" : " 07:00"); }
+function almatyKey(at) {   // «ГГГГ-ММ-ДД ЧЧ:ММ» по Алматы, сравнимо с shiftStartKey
+  const p = {};
+  new Intl.DateTimeFormat("en-CA", { timeZone: CFG.TZ, year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" }).formatToParts(at).forEach(x => { p[x.type] = x.value; });
+  return p.year + "-" + p.month + "-" + p.day + " " + p.hour + ":" + p.minute;
+}
+function shiftTitle(date, smena) { return Number(smena) === 1 ? "Ночь с " + ddmm(date) + " на " + ddmm(shiftDateAdd(date, 1)) : "День " + ddmm(date); }
+// null — выбор сходится с часами; иначе { future, expected }
+function shiftDoubt(date, smena, at) {
+  const now = at || new Date(), exp = shiftNow(new Date(now.getTime() - SUBMIT_LAG_H * 3600 * 1000));
+  const future = shiftStartKey(date, smena) > almatyKey(now);
+  if (!future && exp.date === date && exp.smena === Number(smena)) return null;
+  return { future: future, expected: exp };
+}
+// Запись сдана раньше, чем эта смена началась: дата в ней ошибочная, дописывать в неё другую смену нельзя
+function createdBeforeShift(rec, date, smena) {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{1,2}):(\d{2})/.exec(String(rec.createdAt || ""));
+  return !!m && m[3] + "-" + m[2] + "-" + m[1] + " " + m[4].padStart(2, "0") + ":" + m[5] < shiftStartKey(date, smena);
+}
+// Вопрос с кнопками-сменами; возвращает выбранную смену или null (вернулись в журнал)
+function askShift(d) {
+  return new Promise(res => {
+    const x = d.expected, box = $("shiftAsk");
+    const btn = (date, smena, cls) => '<button class="btn ' + cls + '" style="margin-top:10px" data-d="' + date + '" data-s="' + smena + '">' + esc(shiftTitle(date, smena)) + '</button>';
+    box.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%"><div style="font-weight:800;font-size:18px">Какую смену сдаёте?</div>' +
+      '<div style="margin-top:8px;font-size:14px;line-height:1.45">' + (d.future ? "В журнале выбрано: " + esc(shiftTitle(S.date, S.smena)) + ". Эта смена ещё не началась. У ночной смены ставится дата, когда она началась." : "В журнале выбрана одна смена, а по времени сдачи похоже на другую.") + '</div>' +
+      btn(x.date, x.smena, "btn-gold") + (d.future ? "" : btn(S.date, S.smena, "btn-dark")) +
+      '<button class="btn btn-ghost" style="margin-top:10px" data-x="1">Вернуться в журнал</button></div>';
+    box.style.display = "flex";
+    box.querySelectorAll("button").forEach(b => b.onclick = () => { box.style.display = "none"; res(b.dataset.x ? null : { date: b.dataset.d, smena: Number(b.dataset.s) }); });
+  });
 }
 
 function freshState() {
@@ -369,7 +410,9 @@ function initials(n) { return String(n || "").trim().split(/\s+/).slice(0, 2).ma
 // ── отрисовка ──
 function blocksList() { return [S.block1, S.block2].map(x => String(x || "").trim()).filter(Boolean); }
 
+function renderShiftHint() { $("shiftHint").textContent = S.date ? shiftTitle(S.date, S.smena) + (Number(S.smena) === 1 ? ", 19:00–07:00" : ", 07:00–19:00") : ""; }
 function renderAll() {
+  renderShiftHint();
   $("fDate").value = S.date; $("fDiam").value = String(S.diameter);
   document.querySelectorAll("#segSmena button").forEach(b => b.classList.toggle("on", Number(b.dataset.v) === S.smena));
   $("fBlock1").value = S.block1; $("fBlock2").value = S.block2; $("fNote").value = S.note;
@@ -527,7 +570,7 @@ $("rAdd").onclick = () => {
 };
 
 // ── поля шапки ──
-$("fDate").onchange = () => { S.date = $("fDate").value; saveDraft(); };
+$("fDate").onchange = () => { S.date = $("fDate").value; renderShiftHint(); saveDraft(); };
 $("fDiam").onchange = () => { S.diameter = Number($("fDiam").value); try { localStorage.setItem(K_DIAM, String(S.diameter)); } catch (e) {} saveDraft(); };
 $("fBlock1").oninput = () => { S.block1 = $("fBlock1").value; renderHoleBlock(); saveDraft(); };
 $("fBlock2").oninput = () => { S.block2 = $("fBlock2").value; renderHoleBlock(); saveDraft(); };
@@ -717,14 +760,14 @@ async function findSameShift(pl) {
     const data = await (await fetch(CFG.SHEET_URL + "?action=getDrillShifts&from=" + pl.date + "&to=" + pl.date, { signal: ctrl.signal })).json();
     if (!Array.isArray(data)) return null;
     const k = nameKey(pl.empName);
-    const list = data.filter(x => String(x.equipmentId) === EQ_ID && Number(x.smena) === Number(pl.smena) && nameKey(x.empName) === k).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    const list = data.filter(x => String(x.equipmentId) === EQ_ID && Number(x.smena) === Number(pl.smena) && nameKey(x.empName) === k && !createdBeforeShift(x, pl.date, pl.smena)).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     return list[0] || null;
   } finally { clearTimeout(t); }
 }
-// Новые данные поверх сданной записи: скважины с тем же номером заменяются, остальные добавляются; простои и замены без повторов
+// Новые данные поверх сданной записи: скважины с тем же номером и блоком заменяются (номера в разных блоках повторяются), остальные добавляются; простои и замены без повторов
 function mergeInto(old, pl) {
   const hs = (old.holes || []).map(h => ({ n: h.n, depth: num(h.depth), minutes: num(h.minutes), redrill: !!h.redrill, replacesHole: h.replacesHole || "", block: h.block || "", note: h.note || "", row: h.row || 0, planDepth: h.planDepth || 0 }));
-  pl.holes.forEach(h => { const i = hs.findIndex(x => String(x.n) === String(h.n)); if (i >= 0) hs[i] = h; else hs.push(h); });
+  pl.holes.forEach(h => { const i = hs.findIndex(x => String(x.n) === String(h.n) && (!x.block || !h.block || String(x.block) === String(h.block))); if (i >= 0) hs[i] = h; else hs.push(h); });
   const dk = d => [d.reason, d.from || "", d.to || "", num(d.minutes)].join("|"), seenD = {}, dts = [];
   (old.downtimes || []).concat(pl.downtimes).forEach(d => { if (!seenD[dk(d)]) { seenD[dk(d)] = 1; dts.push({ reason: d.reason, minutes: num(d.minutes), from: d.from || "", to: d.to || "", note: d.note || "" }); } });
   const rk = r => [r.tool, r.atHole || "", r.model || ""].join("|"), seenR = {}, rps = [];
@@ -737,11 +780,23 @@ $("submitBtn").onclick = async () => {
   const errs = validate(), eb = $("subErr");
   if (errs.length) { eb.textContent = errs.join(". "); eb.style.display = "block"; return; }
   eb.style.display = "none";
+  // Сданную смену (EDIT_ID) правят и через несколько дней: там проверяем только, что смена уже началась
+  const doubt = shiftDoubt(S.date, S.smena);
+  if (doubt && EDIT_ID && doubt.future) { eb.textContent = shiftTitle(S.date, S.smena) + ": эта смена ещё не началась. У ночной смены ставится дата, когда она началась."; eb.style.display = "block"; return; }
+  // Машинист (back=1) мог открыть вчерашнюю запись и вписать в неё новую смену: прежние скважины так терялись
+  if (doubt && EDIT_ID && params.get("back") && !confirm("Вы меняете уже сданную смену: " + shiftTitle(S.date, S.smena) + ".\n\nОК — сохранить правку в ней.\nОтмена — не сохранять. Новую смену сдавайте через «Журнал бурения» в карточке станка.")) return;
+  const lost = EDIT_ID && shiftMeta ? (shiftMeta.holes || []).filter(o => !S.holes.some(h => String(h.n) === String(o.n) && String(h.block || "") === String(o.block || ""))) : [];
+  if (lost.length > 2 && !confirm("Правка уберёт из сданной смены " + lost.length + " скв.: №" + lost.slice(0, 12).map(h => h.n).join(", ") + (lost.length > 12 ? " и другие" : "") + ".\n\nОК — убрать.\nОтмена — не сохранять. Другую смену сдавайте отдельной записью.")) return;
+  if (doubt && !EDIT_ID) {
+    const pick = await askShift(doubt);
+    if (!pick) return;
+    S.date = pick.date; S.smena = pick.smena; renderAll(); saveDraft();
+  }
   const btn = $("submitBtn"); btn.disabled = true; btn.textContent = "Отправка...";
   let pl = payloadOf(S), c = calc(S), target = null;
   if (!EDIT_ID) {
     try { target = await findSameShift(pl); } catch (e) { target = null; }
-    if (target && confirm("Эта смена уже сдана: " + (target.holes || []).length + " скв., " + fmt(num(target.metersDrilled) + num(target.metersRedrill), 1) + " м.\n\nОК — дописать в неё (скважины с тем же номером заменятся, новые добавятся).\nОтмена — отправить отдельной записью.")) { pl = mergeInto(target, pl); c = calc({ holes: pl.holes, downtimes: pl.downtimes, replacements: pl.replacements }); } else target = null;
+    if (target && confirm("Эта смена уже сдана: " + (target.holes || []).length + " скв., " + fmt(num(target.metersDrilled) + num(target.metersRedrill), 1) + " м.\n\nОК — дописать в неё (скважины с тем же номером и блоком заменятся, новые добавятся).\nОтмена — отправить отдельной записью.")) { pl = mergeInto(target, pl); c = calc({ holes: pl.holes, downtimes: pl.downtimes, replacements: pl.replacements }); } else target = null;
   }
   const summary = c.holes + " скв., " + fmt(c.meters, 1) + " м" + (c.redrill ? ", перебур " + c.redrill + " (" + fmt(c.metersRedrill, 1) + " м)" : "") + ", бурение " + hm(c.minutes);
   try {
