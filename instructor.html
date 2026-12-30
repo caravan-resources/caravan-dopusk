@@ -1038,7 +1038,8 @@ tr:hover td { background:#FAFBFD; }
         <div class="hint" style="margin-bottom:10px">
           Сравнение честное только внутри одного класса техники — маленький экскаватор
           объективно медленнее большого независимо от мастерства оператора, поэтому
-          операторы сравниваются раздельно по классам. Простои считаются только по
+          операторы сравниваются раздельно по классам. Буровые установки идут отдельной
+          группой и в средние по экскаваторам не входят. Простои считаются только по
           замерам с заполненным временем начала — данных пока меньше, чем всего замеров.
         </div>
         <div class="stats-grid" id="statsGridTimingRating"></div>
@@ -2268,7 +2269,9 @@ function evalStatsForDashboard() {
 // просто разворачиваем группы в плоский список для подсчёта статистики.
 function timingStatsForDashboard() {
   const groups = (typeof LAST_TIMING_GROUPS !== "undefined" ? LAST_TIMING_GROUPS : []) || [];
-  const allRecords = groups.flatMap(g => g.records || []);
+  // Буровые не считаем: их цикл — не цикл ковша (как в getTimingRatingList).
+  const allRecords = groups.flatMap(g => g.records || [])
+    .filter(t => !/буров/i.test(String(t.equipmentType || "").trim() || String(t.position || "")));
   const cycles = allRecords.map(t => Number(t.cycleTimeSec)).filter(n => !isNaN(n));
   const avgCycle = cycles.length ? cycles.reduce((a,b)=>a+b,0) / cycles.length : null;
   const badLoading = allRecords.filter(t => String(t.properLoading||"").trim() === "нет").length;
@@ -3019,8 +3022,8 @@ function renderTimingRatingStats() {
   const s = LAST_TIMING_COMPANY_STATS;
   if (!s) { el.innerHTML = ""; return; }
   el.innerHTML = [
-    { lbl: "Замеров за период", val: s.count, acc: "var(--navy2)" },
-    { lbl: "Средний цикл по компании", val: s.avgCycle !== null ? s.avgCycle + " с" : "—", acc: "var(--navy)" },
+    { lbl: "Замеров экскаваторов" + (s.drillCount ? ` (буровых отдельно: ${s.drillCount})` : ""), val: s.count, acc: "var(--navy2)" },
+    { lbl: "Средний цикл экскаваторов", val: s.avgCycle !== null ? s.avgCycle + " с" : "—", acc: "var(--navy)" },
     { lbl: "Соблюдение паспорта", val: s.passportRate !== null ? s.passportRate + "%" : "—",
       acc: s.passportRate === null ? "var(--gray)" : (s.passportRate >= 90 ? "var(--green)" : (s.passportRate >= 70 ? "var(--yellow)" : "var(--red)")) },
     { lbl: "Средний простой" + (s.pauseDataGaps ? ` (${s.pauseDataGaps} набл.)` : ""),
@@ -3187,7 +3190,7 @@ function renderTimingRating() {
     return `
       <div style="margin-bottom:22px">
         <div style="font-size:13px;font-weight:800;color:var(--navy);margin-bottom:8px">${cls}</div>
-        <div class="hint" style="margin-bottom:6px">Место определяет «Привед. цикл» — цикл, пересчитанный так, будто ковш всегда полный (100%): цикл ÷ (наполнение/100).</div>
+        ${cls === "Буровые установки" ? "" : `<div class="hint" style="margin-bottom:6px">Место определяет «Привед. цикл» — цикл, пересчитанный так, будто ковш всегда полный (100%): цикл ÷ (наполнение/100).</div>`}
         <div style="overflow-x:auto">
           <table style="border-collapse:collapse;width:100%;min-width:660px">
             <thead><tr>
