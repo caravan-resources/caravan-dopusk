@@ -629,6 +629,9 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
   const PG = {}; rowsP.forEach(r => { if (isReal(r[3]) && r[6] && !PG[r[3]]) PG[r[3]] = r[6]; });   // вахта человека по строкам плана (совпадает с графиком табеля)
   const W = {}; const E = {}; const U = {}; const NM = {}; const EQM = {}; const PRC = {};   // плановый тоннаж техники в сменах после среза
   const PL = {};   // PL: плановый тоннаж по «дата|смена|техника» и из каких строк плана он состоит
+  // DT: подробно по «дата|смена|техника|оператор|другая техника» (для экскаватора — самосвал, для самосвала — экскаватор): рейсы, масса, откуда оператор
+  const DT = {}; const dt = (date, sh, eq, fio, ot, trips, tons, src) => { const k = date + "|" + sh + "|" + eq + "|" + fio + "|" + ot;
+    const d = DT[k] || (DT[k] = { date, sh, eq, fio, ot, trips: 0, tons: 0, src: {} }); d.trips += trips; d.tons += tons; d.src[src] = 1; };
   const hasStat = !!stat && Object.keys(stat).length > 0;
   const getW = f => W[f] || (W[f] = { fio: f, plan: 0, planRaw: 0, dnH: 0, sbH: 0, rdH: 0, dlH: 0, shifts: 0, fact: 0, trips: 0, man: 0, manT: 0, shared: 0, monthPlan: 0, planLeft: 0, shiftsLeft: 0, bkP: 0, bkN: 0, pmEq: {}, eq: {}, cells: {}, abs: {} });
   const getE = e => E[e] || (E[e] = { eq: e, plan: 0, fact: 0, trips: 0, man: 0, manT: 0 });
@@ -665,7 +668,7 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
     if (date.slice(0, 7) !== month || shiftOrd(date, sh) > cutOrd || (SF && sh !== SF)) return;
     const S = factShifts[sk]; anN += S.an[0]; anT += S.an[1]; if (S.dev) { devN += S.dev[0]; devT += S.dev[1]; }
     // fio === null — оператор определяется по плану; иначе — автор последнего чек-листа
-    const place = (eq, trips, tons, man, fio) => {
+    const place = (eq, trips, tons, man, fio, ot) => {
       // табель — реальное нахождение людей: осмотрел техники, но по табелю в эту смену не работает → факт делится по плану смены
       if (fio && rshf) { const rs = rshf(fio, date); if (rs !== undefined && rs !== sh) fio = null; }
       const list = idx[date + "|" + sh + "|" + eq] || [];
@@ -689,13 +692,14 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
         w.fact += tons; w.trips += trips; if (man) { w.man += trips; w.manT += tons; }
         w.eq[eq] = (w.eq[eq] || 0) + tons;
         const c = cell(w, date, sh, eq); c.fact += tons; c.trips += trips; c.chk += trips;
+        dt(date, sh, eq, fio, ot, trips, tons, "чек-лист");
         return;
       }
       if (tl) { fbTr += trips; fbT += tons; }
       if (!realV.length) {
         const why = list.some(x => x.h > 0) ? "Вакансия" : "Техники нет в плане смены";
         const k = eq + "|" + why; const u = U[k] || (U[k] = { eq, why, tons: 0, trips: 0 });
-        u.tons += tons; u.trips += trips; unT += tons; unTr += trips; return;
+        u.tons += tons; u.trips += trips; unT += tons; unTr += trips; dt(date, sh, eq, "", ot, trips, tons, "без работника: " + why.toLowerCase()); return;
       }
       const sum = realV.reduce((s, x) => s + x.h, 0);
       if (realV.length > 1) sharedTr += trips;
@@ -705,6 +709,7 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
         if (realV.length > 1) w.shared += trips * share;
         w.eq[eq] = (w.eq[eq] || 0) + tons * share;
         const c = cell(w, date, sh, eq); c.fact += tons * share; c.trips += trips * share; c.pl += trips * share;
+        dt(date, sh, eq, x.fio, ot, trips * share, tons * share, realV.length > 1 ? "план, делится по часам" : "план");
       });
     };
     if (tl && S.tr && S.tr.length) {
@@ -715,12 +720,13 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
         const who = lastInspector(tl, eq, t[0], start, 60);
         let fio = null;
         if (who) { fio = CN.canon((matchName && matchName(who.n)) || who.n.trim()); if (!planSet.has(fio)) NM[who.n.trim()] = (NM[who.n.trim()] || 0) + 1; }
-        const k = eq + "|" + t[3] + "|" + (fio || ""); const a = agg[k] || (agg[k] = { eq, man: t[3], fio, trips: 0, tons: 0 });
+        const ot = kind === "drivers" ? t[2] : t[1];
+        const k = eq + "|" + t[3] + "|" + (fio || "") + "|" + ot; const a = agg[k] || (agg[k] = { eq, man: t[3], fio, ot, trips: 0, tons: 0 });
         a.trips++; a.tons += t[4];
       });
-      Object.values(agg).forEach(a => place(a.eq, a.trips, a.tons, a.man, a.fio));
+      Object.values(agg).forEach(a => place(a.eq, a.trips, a.tons, a.man, a.fio, a.ot));
     } else {
-      S.rows.forEach(r => { if (kind !== "drivers" && AUX_EQ[r[1]]) return; place(kind === "drivers" ? r[0] : r[1], r[3], r[4], r[2], null); });
+      S.rows.forEach(r => { if (kind !== "drivers" && AUX_EQ[r[1]]) return; place(kind === "drivers" ? r[0] : r[1], r[3], r[4], r[2], null, kind === "drivers" ? r[1] : r[0]); });
     }
   });
   // План задан на самосвал, а не на человека. Участие человека в плане определяется тем, сколько он вывез на машине: план машины
@@ -760,7 +766,8 @@ function compute(plan, factShifts, kind, month, cutOrd, opts) {
         if (norm[g] / t <= 1.6) { w.mpAdd = w.monthPlan * (norm[g] / t - 1); w.monthPlan += w.mpAdd; }
       } });
   }
-  return { shiftsData: BS, workers: Object.values(W), equip: Object.values(E), unassigned: Object.values(U), unmatched: NM, merges: CN.merges,
+  const planEq = {}; Object.keys(PL).forEach(k => { planEq[k] = PL[k].pe; });
+  return { shiftsData: BS, workers: Object.values(W), equip: Object.values(E), unassigned: Object.values(U), unmatched: NM, merges: CN.merges, detail: Object.values(DT), planEq,
     tot: { plan: planAll, planRaw: planRawAll, cut: planRawAll - planAll, noStat, hasStat, monthAll, fact: factAll, trips: tripsAll, man: manAll, manT: manTAll, unT, unTr, sharedTr, anN, anT, devN, devT, chkTr, chkT, fbTr, fbT, subTr, subT } };
 }
 
@@ -1582,6 +1589,7 @@ function render() {
   const o3 = byPerson ? Object.assign({}, o2, { shift: "" }) : o2;
   RES = { drivers: compute(plan, FACT.shifts, "drivers", m, c, o3), exc: compute(plan, FACT.shifts, "exc", m, c, o3) };
   if (byPerson) { RES.drivers = personShiftFilter(RES.drivers, sf, m); RES.exc = personShiftFilter(RES.exc, sf, m); }
+  RES.byPerson = byPerson;
   // для диаграммы смен: вывозка по четырём сменам (вахта × день/ночь), без фильтров вахты и смены
   RES.grp = null;
   if (TAB === "ch" && hasGrp) { try { RES.grp = {}; ["A", "B"].forEach(g => { RES.grp[g] = compute(plan, FACT.shifts, "drivers", m, c, Object.assign({}, o2, { vahta: g, shift: "" })).shiftsData || {}; }); } catch (e) { RES.grp = null; } }
@@ -1955,6 +1963,20 @@ function noteFullHtml(fio) {
 }
 function closeModal() { $("modalBg").style.display = "none"; }
 
+// Подробно по рейсам: дата + смена + экскаватор + машинист + самосвал (кого грузил) + водитель, рейсы и тонны, с теми же фильтрами, что и вкладки «Вывозка»
+function tripDetailRows() {
+  const q = $("fSearch").value.trim().toLowerCase();
+  const keep = RES.byPerson ? new Set(RES.exc.workers.map(w => w.fio)) : null;
+  const drv = {};   // «дата|смена|самосвал|экскаватор» -> водители с рейсами
+  RES.drivers.detail.forEach(d => { if (!(d.trips > 0)) return; const k = d.date + "|" + d.sh + "|" + d.eq + "|" + d.ot; (drv[k] || (drv[k] = [])).push(d); });
+  const drvName = (date, sh, truck, shovel) => (drv[date + "|" + sh + "|" + truck + "|" + shovel] || []).slice().sort((a, b) => b.trips - a.trips).map(d => d.fio || "без работника").join(", ");
+  const rows = RES.exc.detail.filter(d => d.trips > 0 && (!keep || keep.has(d.fio)))
+    .map(d => Object.assign({}, d, { drv: drvName(d.date, d.sh, d.ot, d.eq) }))
+    .filter(d => !q || [d.fio, d.eq, d.ot, d.drv].some(x => String(x).toLowerCase().indexOf(q) >= 0));
+  const tot = {}; rows.forEach(d => { const k = d.date + "|" + d.sh + "|" + d.eq; const t = tot[k] || (tot[k] = { trips: 0, tons: 0 }); t.trips += d.trips; t.tons += d.tons; });
+  rows.sort((a, b) => shiftOrd(a.date, a.sh) - shiftOrd(b.date, b.sh) || a.eq.localeCompare(b.eq, "ru") || (a.fio || "я").localeCompare(b.fio || "я", "ru") || a.ot.localeCompare(b.ot, "ru", { numeric: true }));
+  return { rows, tot };
+}
 function exportXlsx() {
   if (!RES) return; if (typeof XLSX === "undefined") { alert("Библиотека выгрузки не загрузилась (нет связи с cdnjs.cloudflare.com)."); return; }
   const wb = XLSX.utils.book_new(); const m = $("fMonth").value;
@@ -1963,6 +1985,21 @@ function exportXlsx() {
     haulRows(kd).forEach(r => r.items.forEach((e, i) => d.push([r.fio, e.eq, e.shifts, Math.round(e.trips), Math.round(e.tons), +e.dn.toFixed(1), +e.sb.toFixed(1)].concat(i === 0 ? [Math.round(r.cut), Math.round(r.monthPlan), Math.round(Math.max(0, r.rem)), r.shiftsLeft, r.need === null ? null : Math.round(r.need)] : [null, null, null, null, null]))));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), nm);
   });
+  {
+    const T = tripDetailRows(), r1 = v => Math.round(v * 10) / 10, seen = {};
+    const d = [["Дата", "Смена", "Экскаватор", "ФИО машиниста экскаватора", "Самосвал (кого грузил)", "Водитель самосвала", "Рейсов", "Тонн", "Машинист определён", "Факт рейсов экскаватора за смену", "Тонн экскаватора за смену", "План экскаватора на смену, т", "Факт/план экскаватора за смену, %"]];
+    T.rows.forEach(x => {
+      const k = x.date + "|" + x.sh + "|" + x.eq, first = !seen[k]; seen[k] = 1;
+      const t = T.tot[k], pe = RES.exc.planEq[k];
+      d.push([dayNum(x.date) + 25569, x.sh === SH_N ? "Ночь" : "День", x.eq, x.fio || "без работника", x.ot, x.drv, r1(x.trips), Math.round(x.tons), Object.keys(x.src).join(", ")]
+        .concat(first ? [r1(t.trips), Math.round(t.tons), pe > 0 ? Math.round(pe) : null, pe > 0 ? +(t.tons / pe * 100).toFixed(1) : null] : [null, null, null, null]));
+    });
+    const ws = XLSX.utils.aoa_to_sheet(d);
+    for (let i = 1; i < d.length; i++) { const c = ws["A" + (i + 1)]; if (c) c.z = "dd.mm.yyyy"; }
+    ws["!cols"] = [{ wch: 11 }, { wch: 6 }, { wch: 10 }, { wch: 34 }, { wch: 10 }, { wch: 34 }, { wch: 7 }, { wch: 8 }, { wch: 22 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
+    ws["!autofilter"] = { ref: "A1:M" + d.length };
+    XLSX.utils.book_append_sheet(wb, ws, "Рейсы по экскаваторам");
+  }
   [["Водители", "drivers"], ["Машинисты", "exc"]].forEach(([nm, kd]) => {
     const rows = RES[kd].workers.slice().sort((a, b) => a.fio.localeCompare(b.fio, "ru"));
     const data = [["ФИО", "Техника", "Смен по плану", "План, т", "Факт, т", "Отклонение, т", "Рейсов", "Вручную, т", "Факт/план, %", "Ремонт техники, ч", "Снято из плана, т", "План месяца, т", "Осталось до плана, т", "Смен осталось", "Нужно за смену, т", "Комментарий (наряд мастера)", "Табель: отсутствие"]]
@@ -1987,7 +2024,7 @@ function exportXlsx() {
   RES.drivers.unassigned.forEach(u => un.push(["Самосвал", u.eq, u.why, u.trips, Math.round(u.tons)]));
   RES.exc.unassigned.forEach(u => un.push(["Экскаватор", u.eq, u.why, u.trips, Math.round(u.tons)]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(un), "Без работника");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Месяц", m], ["Срез до", $("fCutDate").value + " " + ($("fCutShift").value === SH_N ? "ночь" : "день")], ["Начало месяца", "19:00 последнего дня предыдущего месяца"], ["Фильтр: группа (вахта)", $("fVahta").value || "все"], ["Фильтр: смена", $("fShiftF").value ? ($("fShiftF").value === SH_N ? "ночь" : "день") : "обе"], ["Ремонт техники (Down)", $("fAdj").value === "1" ? "вычтен из плана смены" : "не вычитался"], ["Оператор рейса", $("fSrc").value === "chk" && TL ? "по чек-листам, запасной вариант — план" : "по плану"]]), "Параметры");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Месяц", m], ["Срез до", $("fCutDate").value + " " + ($("fCutShift").value === SH_N ? "ночь" : "день")], ["Начало месяца", "19:00 последнего дня предыдущего месяца"], ["Фильтр: группа (вахта)", $("fVahta").value || "все"], ["Фильтр: смена", $("fShiftF").value ? ($("fShiftF").value === SH_N ? "ночь" : "день") : "обе"], ["Ремонт техники (Down)", $("fAdj").value === "1" ? "вычтен из плана смены" : "не вычитался"], ["Оператор рейса", $("fSrc").value === "chk" && TL ? "по чек-листам, запасной вариант — план" : "по плану"], ["Лист «Рейсы по экскаваторам»", "дата — производственные сутки: ночная смена, начатая в 19:00, относится к следующим суткам; поиск по ФИО и технике тоже применяется; итоги и план экскаватора за смену — в первой строке каждой смены экскаватора"]]), "Параметры");
   XLSX.writeFile(wb, "KPI_масса_" + m + ".xlsx");
 }
 </script>
