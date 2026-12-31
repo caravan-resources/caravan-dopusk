@@ -1980,11 +1980,6 @@ function tripDetailRows() {
 function exportXlsx() {
   if (!RES) return; if (typeof XLSX === "undefined") { alert("Библиотека выгрузки не загрузилась (нет связи с cdnjs.cloudflare.com)."); return; }
   const wb = XLSX.utils.book_new(); const m = $("fMonth").value;
-  [["Вывозка водители", "drivers", "Самосвал"], ["Вывозка машинисты", "exc", "Экскаватор"]].forEach(([nm, kd, lab]) => {
-    const d = [["ФИО", lab, "Смен", "Рейсов", "Масса, т", "Ремонт техники, ч", "Ожидание, ч", "Снято из плана за ремонт, т", "План месяца, т", "Осталось до плана, т", "Смен осталось", "Нужно за смену, т"]];
-    haulRows(kd).forEach(r => r.items.forEach((e, i) => d.push([r.fio, e.eq, e.shifts, Math.round(e.trips), Math.round(e.tons), +e.dn.toFixed(1), +e.sb.toFixed(1)].concat(i === 0 ? [Math.round(r.cut), Math.round(r.monthPlan), Math.round(Math.max(0, r.rem)), r.shiftsLeft, r.need === null ? null : Math.round(r.need)] : [null, null, null, null, null]))));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), nm);
-  });
   {
     const T = tripDetailRows(), r1 = v => Math.round(v * 10) / 10, seen = {};
     const d = [["Дата", "Смена", "Экскаватор", "ФИО машиниста экскаватора", "Самосвал (кого грузил)", "Водитель самосвала", "Рейсов", "Тонн", "Машинист определён", "Факт рейсов экскаватора за смену", "Тонн экскаватора за смену", "План экскаватора на смену, т", "Факт/план экскаватора за смену, %"]];
@@ -2000,6 +1995,11 @@ function exportXlsx() {
     ws["!autofilter"] = { ref: "A1:M" + d.length };
     XLSX.utils.book_append_sheet(wb, ws, "Рейсы по экскаваторам");
   }
+  [["Вывозка водители", "drivers", "Самосвал"], ["Вывозка машинисты", "exc", "Экскаватор"]].forEach(([nm, kd, lab]) => {
+    const d = [["ФИО", lab, "Смен", "Рейсов", "Масса, т", "Ремонт техники, ч", "Ожидание, ч", "Снято из плана за ремонт, т", "План месяца, т", "Осталось до плана, т", "Смен осталось", "Нужно за смену, т"]];
+    haulRows(kd).forEach(r => r.items.forEach((e, i) => d.push([r.fio, e.eq, e.shifts, Math.round(e.trips), Math.round(e.tons), +e.dn.toFixed(1), +e.sb.toFixed(1)].concat(i === 0 ? [Math.round(r.cut), Math.round(r.monthPlan), Math.round(Math.max(0, r.rem)), r.shiftsLeft, r.need === null ? null : Math.round(r.need)] : [null, null, null, null, null]))));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), nm);
+  });
   [["Водители", "drivers"], ["Машинисты", "exc"]].forEach(([nm, kd]) => {
     const rows = RES[kd].workers.slice().sort((a, b) => a.fio.localeCompare(b.fio, "ru"));
     const data = [["ФИО", "Техника", "Смен по плану", "План, т", "Факт, т", "Отклонение, т", "Рейсов", "Вручную, т", "Факт/план, %", "Ремонт техники, ч", "Снято из плана, т", "План месяца, т", "Осталось до плана, т", "Смен осталось", "Нужно за смену, т", "Комментарий (наряд мастера)", "Табель: отсутствие"]]
