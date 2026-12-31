@@ -96,6 +96,10 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
         <div><label class="lb">Блок №</label><input id="fBlock1" inputmode="numeric" placeholder="1760637" autocomplete="off"></div>
         <div><label class="lb">Второй блок (если был)</label><input id="fBlock2" inputmode="numeric" placeholder="необязательно" autocomplete="off"></div>
       </div>
+      <div class="row" style="margin-top:8px">
+        <div><label class="lb">Третий блок (если был)</label><input id="fBlock3" inputmode="numeric" placeholder="необязательно" autocomplete="off"></div>
+        <div></div>
+      </div>
       <div id="blkChips" style="margin-top:10px"></div>
     </div>
 
@@ -262,7 +266,7 @@ function askShift(d) {
 
 function freshState() {
   const n = shiftNow();
-  return { clientId: uid(), date: n.date, smena: n.smena, emp: null, diameter: 171, block1: "", block2: "", holes: [], downtimes: [], replacements: [], note: "" };
+  return { clientId: uid(), date: n.date, smena: n.smena, emp: null, diameter: 171, block1: "", block2: "", block3: "", holes: [], downtimes: [], replacements: [], note: "" };
 }
 
 // ── расчёт итогов (та же логика, что computeDrillTotals на сервере) ──
@@ -290,7 +294,7 @@ function getQueue() { try { return JSON.parse(localStorage.getItem(K_QUEUE) || "
 function setQueue(q) { try { localStorage.setItem(K_QUEUE, JSON.stringify(q)); } catch (e) {} }
 
 function payloadOf(s) {
-  const blocks = [s.block1, s.block2].map(x => String(x || "").trim()).filter(Boolean);
+  const blocks = uniq([s.block1, s.block2, s.block3].map(x => String(x || "").trim()).filter(Boolean));
   return {
     clientId: s.clientId, equipmentId: EQ_ID, date: s.date, smena: s.smena,
     empId: s.emp ? s.emp.id : "", empName: s.emp ? s.emp.name : "",
@@ -408,14 +412,18 @@ function pickEmp(e) {
 function initials(n) { return String(n || "").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase(); }
 
 // ── отрисовка ──
-function blocksList() { return [S.block1, S.block2].map(x => String(x || "").trim()).filter(Boolean); }
+// В смене до трёх блоков (перегоны между блоками); пустые поля и повторы номера пропускаются
+const BLOCK_KEYS = ["block1", "block2", "block3"];
+function uniq(a) { return a.filter((x, i) => a.indexOf(x) === i); }
+function blocksList() { return uniq(BLOCK_KEYS.map(k => String(S[k] || "").trim()).filter(Boolean)); }
+function fillBlockInputs() { BLOCK_KEYS.forEach((k, i) => { $("fBlock" + (i + 1)).value = S[k] || ""; }); }
 
 function renderShiftHint() { $("shiftHint").textContent = S.date ? shiftTitle(S.date, S.smena) + (Number(S.smena) === 1 ? ", 19:00–07:00" : ", 07:00–19:00") : ""; }
 function renderAll() {
   renderShiftHint();
   $("fDate").value = S.date; $("fDiam").value = String(S.diameter);
   document.querySelectorAll("#segSmena button").forEach(b => b.classList.toggle("on", Number(b.dataset.v) === S.smena));
-  $("fBlock1").value = S.block1; $("fBlock2").value = S.block2; $("fNote").value = S.note;
+  fillBlockInputs(); $("fNote").value = S.note;
   renderEmp(); renderHoles(); renderDowntimes(); renderRepl(); renderTotals(); renderHoleBlock();
 }
 
@@ -572,8 +580,7 @@ $("rAdd").onclick = () => {
 // ── поля шапки ──
 $("fDate").onchange = () => { S.date = $("fDate").value; renderShiftHint(); saveDraft(); };
 $("fDiam").onchange = () => { S.diameter = Number($("fDiam").value); try { localStorage.setItem(K_DIAM, String(S.diameter)); } catch (e) {} saveDraft(); };
-$("fBlock1").oninput = () => { S.block1 = $("fBlock1").value; renderHoleBlock(); saveDraft(); };
-$("fBlock2").oninput = () => { S.block2 = $("fBlock2").value; renderHoleBlock(); saveDraft(); };
+BLOCK_KEYS.forEach((k, i) => { $("fBlock" + (i + 1)).oninput = () => { S[k] = $("fBlock" + (i + 1)).value; renderHoleBlock(); saveDraft(); }; });
 $("fNote").oninput = () => { S.note = $("fNote").value; saveDraft(); };
 document.querySelectorAll("#segSmena button").forEach(b => b.onclick = () => { S.smena = Number(b.dataset.v); renderAll(); saveDraft(); });
 
@@ -618,8 +625,9 @@ function renderChips() {
   box.innerHTML = '<label class="lb">Блоки в работе (нажмите, чтобы выбрать)</label><div class="chips">' + act.map(b => '<button type="button" class="chip' + (sel.indexOf(b.block) >= 0 ? " on" : "") + '" data-b="' + esc(b.block) + '">' + esc(b.block) + "</button>").join("") + "</div>";
   box.querySelectorAll(".chip").forEach(c => c.onclick = () => {
     const b = c.dataset.b; if (blocksList().indexOf(b) >= 0) return;
-    if (!S.block1) S.block1 = b; else S.block2 = b;
-    $("fBlock1").value = S.block1; $("fBlock2").value = S.block2; renderHoleBlock(); saveDraft();
+    const free = BLOCK_KEYS.find(k => !String(S[k] || "").trim());
+    S[free || BLOCK_KEYS[BLOCK_KEYS.length - 1]] = b;
+    fillBlockInputs(); renderHoleBlock(); saveDraft();
   });
 }
 
@@ -722,7 +730,7 @@ function renderPlanUI() {
 async function loadPlans() {
   let list = null; try { list = JSON.parse(localStorage.getItem(K_BLOCKS) || "null"); } catch (e) {}
   const hasCache = Array.isArray(list);
-  const wanted = l => { const w = (l || []).filter(b => b.status !== "closed").map(b => b.block); [S.block1, S.block2].forEach(x => { x = String(x || "").trim(); if (x && w.indexOf(x) < 0 && (l || []).some(b => b.block === x)) w.push(x); }); return w; };
+  const wanted = l => { const w = (l || []).filter(b => b.status !== "closed").map(b => b.block); BLOCK_KEYS.map(k => S[k]).forEach(x => { x = String(x || "").trim(); if (x && w.indexOf(x) < 0 && (l || []).some(b => b.block === x)) w.push(x); }); return w; };
   if (hasCache) {
     BLOCKS = list;
     wanted(list).forEach(b => { try { const c = JSON.parse(localStorage.getItem(K_PLAN(b)) || "null"); if (c && c.ok) PLANS[b] = c; } catch (e) {} });
@@ -865,7 +873,7 @@ async function init() {
       if (!sh) { fail("Смена не найдена", "Возможно, её уже удалили. Вернитесь в панель и обновите список."); return; }
       shiftMeta = sh;
       S = { clientId: sh.clientId || uid(), date: sh.date, smena: Number(sh.smena), emp: { id: sh.empId, name: sh.empName }, diameter: Number(sh.diameter) || 171,
-        block1: (sh.blockList || [])[0] || "", block2: (sh.blockList || [])[1] || "",
+        block1: (sh.blockList || [])[0] || "", block2: (sh.blockList || [])[1] || "", block3: (sh.blockList || [])[2] || "",
         holes: (sh.holes || []).map(h => ({ n: h.n, depth: h.depth, minutes: h.minutes, redrill: !!h.redrill, replacesHole: h.replacesHole || "", note: h.note || "", block: h.block || "", row: h.row || 0, planDepth: h.planDepth || 0 })),
         downtimes: sh.downtimes || [], replacements: sh.replacements || [], note: sh.note || "" };
     } else {
