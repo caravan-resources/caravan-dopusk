@@ -213,6 +213,7 @@ tr:hover td { background:#FAFBFD; }
 <!-- Справочник организаций (свои ТОО + подрядчики) — общий с anketa.html и training.html -->
 <script src="orgs.js"></script>
 <script src="feedback.js?v=1"></script>
+<script src="eval-dynamics.js?v=1"></script>
 </head>
 <body>
 
@@ -3888,7 +3889,8 @@ async function loadEvalWorkSection(empId) {
       el.innerHTML = `<div style="font-size:12px;color:var(--gray)">Оценок пока нет.</div>`;
       return;
     }
-    el.innerHTML = list.map(e => `
+    const dynHtml = window.EvalDynamics ? EvalDynamics.html(list, "ins") : "";
+    el.innerHTML = dynHtml + list.map(e => `
       <div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;background:#fff">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <div style="font-size:12px;color:var(--gray)">${e.equipmentType||""}${e.equipmentModel?" ("+e.equipmentModel+")":""}${e.workType?" · "+e.workType:""}</div>
@@ -3899,6 +3901,9 @@ async function loadEvalWorkSection(empId) {
         ${e.instructorName ? `<div style="color:var(--gray);font-size:11px;margin-top:6px">Оценил: ${e.instructorName}</div>` : ""}
       </div>
     `).join("") + `<div style="font-size:11px;color:var(--gray);margin-top:4px">Редактирование — во вкладке «Оценка» приложения обучения.</div>`;
+    // Сравнение двух последних оценок по пунктам — отдельными запросами, после отрисовки списка
+    if (dynHtml) EvalDynamics.loadCompare("ins", id =>
+      jsonpFetchRetry(`${CFG.SHEET_URL}?action=getEvaluationDetail&evalId=${encodeURIComponent(id)}`, "cb_eval_detail", 30000, 3));
   } catch (err) {
     if (CURRENT_PROFILE_ID !== empId) return;
     if (countEl) countEl.textContent = "?";

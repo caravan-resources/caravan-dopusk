@@ -10,6 +10,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <!-- Справочник организаций (свои ТОО + подрядчики) — общий с anketa.html и instructor.html -->
 <script src="orgs.js"></script>
+<script src="eval-dynamics.js?v=1"></script>
 <style>
 :root {
   --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A;
@@ -3671,7 +3672,8 @@ async function loadEvalHistoryFor(empId) {
     EVAL_HISTORY_CACHE = {};
     list.forEach(e => { EVAL_HISTORY_CACHE[e.evalId] = e; });
     if (!list.length) { el.innerHTML = `<div class="empty"><div class="empty-icon">🗂</div>Оценок пока нет</div>`; return; }
-    el.innerHTML = list.map(e => `
+    const dynHtml = window.EvalDynamics ? EvalDynamics.html(list, "trn") : "";
+    el.innerHTML = dynHtml + list.map(e => `
       <div style="border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;background:#fff">
         <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <div>
@@ -3688,6 +3690,8 @@ async function loadEvalHistoryFor(empId) {
         ${e.summary ? `<div style="font-size:13px;color:var(--navy);margin-top:12px;line-height:1.5">${e.summary}</div>` : ""}
       </div>
     `).join("");
+    if (dynHtml) EvalDynamics.loadCompare("trn", id =>
+      fetchWithRetry(`${CFG.SHEET_URL}?action=getEvaluationDetail&evalId=${encodeURIComponent(id)}`, 30000, 3));
   } catch (err) {
     el.innerHTML = `<div class="empty">Не удалось загрузить: ${err.message}</div>`;
   }
