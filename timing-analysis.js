@@ -222,7 +222,7 @@
     const perMetric = anyTwo ? 2 : 1;
     const bw = ms.length * perMetric > 6 ? 14 : 20;
     const groupW = ms.length * (perMetric * bw + (perMetric - 1) * 2) + (ms.length - 1) * 6 + 26;
-    const L = common ? 40 : 10, R = 8, T = 22, B = 42, H = 250;
+    const L = common ? 40 : 10, R = 8, T = 22, B = 56, H = 264;
     const W = Math.max(560, L + R + rows.length * Math.max(groupW, 84));
     const gw = (W - L - R) / rows.length;
     const y = (v, m) => T + (1 - v / (common ? topCommon : topBy[m.key])) * (H - T - B);
@@ -257,6 +257,14 @@
       const one = r.v.every(fl => !fl || fl.count < 2);
       s += `<text x="${cx}" y="${H - B + 16}" font-size="11" fill="#1C1B19" text-anchor="middle">${esc(nm[0] || "")}</text>`;
       s += `<text x="${cx}" y="${H - B + 30}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${anyTwo && one ? " (1 зам.)" : ""}</text>`;
+      // даты замеров/оценок под фамилией: первая → последняя (или одна дата)
+      const fls = r.v.filter(Boolean);
+      if (fls.length) {
+        const dF = fls.map(fl => fl.first.date).sort((a, b) => ts(a) - ts(b))[0];
+        const dL = fls.map(fl => fl.last.date).sort((a, b) => ts(b) - ts(a))[0];
+        const sd = d => String(d || "").replace(/^(\d{2})\.(\d{2})\.\d{2}(\d{2})$/, "$1.$2.$3");
+        s += `<text x="${cx}" y="${H - B + 44}" font-size="10" fill="#7A7568" text-anchor="middle">${esc(dF === dL ? sd(dL) : sd(dF) + " → " + sd(dL))}</text>`;
+      }
     });
     s += `</svg>`;
 
