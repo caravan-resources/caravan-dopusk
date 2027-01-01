@@ -189,81 +189,97 @@
     return 10 * p;
   }
 
-  // Одна диаграмма на показатель: у каждого своя шкала (секунды, проценты, штуки несравнимы на одной оси).
-  // Все диаграммы в одной карточке — картинка и печать берут их вместе.
-  function panelHtml(m, people, cls) {
-    const data = people.map(p => ({ p, fl: firstLast(p, cls, m.key) })).filter(x => x.fl);
-    const unit = m.unit ? " " + m.unit : "";
-    const note = m.better === "down" ? "чем меньше, тем лучше" : m.better === "up" ? "чем больше, тем лучше" : "";
-    const title = `<div style="display:flex;align-items:center;gap:6px;margin:10px 0 2px"><span style="width:10px;height:10px;border-radius:2px;background:${MCOL[m.key]};display:inline-block"></span>
-      <span style="font-size:13px;font-weight:800;color:var(--navy)">${esc(m.name)}${m.unit ? ", " + m.unit : ""}</span>
-      ${note ? `<span style="font-size:11px;color:var(--gray)">${note}</span>` : ""}</div>`;
-    if (!data.length) return title + `<div style="font-size:12px;color:var(--gray);padding:6px 0">Нет данных по этому показателю.</div>`;
-    const n = data.length;
-    const L = 38, R = 8, T = 24, B = 40;
-    const W = Math.max(560, L + R + n * (n > 12 ? 64 : 84)), H = 190;
-    const gw = (W - L - R) / n;
-    const bw = Math.min(30, (gw - 18) / 2);
-    const top = niceMax(Math.max(...data.map(x => Math.max(x.fl.a, x.fl.b))) * 1.12);
-    const y = v => T + (1 - v / top) * (H - T - B);
-    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W > 900 ? W : "100%"}" style="display:block;${W > 900 ? "" : "max-width:" + W + "px"}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(m.name)}">`;
-    for (let i = 1; i <= 4; i++) {
-      const v = top * i / 4;
-      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#EEEBE4"/>`;
-      s += `<text x="${L - 6}" y="${y(v) + 4}" font-size="10" fill="#9A958A" text-anchor="end">${fmt(v)}</text>`;
-    }
-    s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#CFCAC0"/>`;
-    data.forEach(({ p, fl }, i) => {
-      const cx = L + i * gw + gw / 2;
-      const two = fl.count > 1;
-      const bars = two ? [[fl.a, C_FIRST, fl.first], [fl.b, MCOL[m.key], fl.last]] : [[fl.b, MCOL[m.key], fl.last]];
-      const x0 = cx - (bars.length * bw + (bars.length - 1) * 3) / 2;
-      bars.forEach(([v, col, se], j) => {
-        const x = x0 + j * (bw + 3);
-        s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="2" fill="${col}"><title>${esc(p.name)}: ${fmt(v)}${unit} — ${esc(se.date)}, ${esc(se.equipmentModel)}, самосвалов ${se.trucks}</title></rect>`;
-        s += `<text x="${x + bw / 2}" y="${y(v) - 4}" font-size="10.5" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
-      });
-      if (two) {
-        const d = round1(fl.b - fl.a);
-        s += `<text x="${cx}" y="${T - 10}" font-size="11" font-weight="700" fill="${deltaColor(d, m.better)}" text-anchor="middle">${d === 0 ? "0" : fmtD(d)}</text>`;
-      }
-      const nm = shortName(p.name).split(" ");
-      s += `<text x="${cx}" y="${H - B + 15}" font-size="11" fill="#1C1B19" text-anchor="middle">${esc(nm[0] || "")}</text>`;
-      s += `<text x="${cx}" y="${H - B + 28}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${two ? "" : " (1 зам.)"}</text>`;
-    });
-    s += `</svg>`;
-    const pairs = data.filter(x => x.fl.count > 1);
-    let summary;
-    if (pairs.length) {
-      const avgA = avg(pairs.map(x => x.fl.a)), avgB = avg(pairs.map(x => x.fl.b));
-      const d = round1(avgB - avgA);
-      const better = pairs.filter(x => m.better === "down" ? x.fl.b < x.fl.a : m.better === "up" ? x.fl.b > x.fl.a : false).length;
-      const worse = m.better ? pairs.filter(x => m.better === "down" ? x.fl.b > x.fl.a : x.fl.b < x.fl.a).length : 0;
-      summary = `С повторным замером: ${pairs.length}. В среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b>${unit}
-        <b style="color:${deltaColor(d, m.better)}">${d === 0 ? "без изменений" : fmtD(d)}</b>.
-        ${m.better ? `Улучшили: ${better}, без изменений: ${pairs.length - better - worse}, ухудшили: ${worse}.` : ""}`;
-    } else {
-      summary = `Среднее по выбранным: <b>${fmt(avg(data.map(x => x.fl.b)))}${unit}</b>.`;
-    }
-    return title + `<div style="overflow-x:auto">${s}</div><div style="font-size:12px;color:var(--navy);line-height:1.5">${summary}</div>`;
+  // Все отмеченные показатели в одной диаграмме: у каждого оператора группа столбиков, цвет — показатель.
+  // Если у всех показателей одна единица (например, цикл и погрузка — секунды), шкала общая.
+  // Если единицы разные (секунды, проценты, штуки), высота столбика считается внутри своего
+  // показателя (от его максимума), общей оси нет — над каждым столбиком его значение.
+  // При двух замерах и больше: светлый столбик — первый замер, насыщенный — последний.
+  function tint(hex) {
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const mix = c => Math.round(c + (255 - c) * 0.55);
+    return "#" + [mix(r), mix(g), mix(b)].map(c => c.toString(16).padStart(2, "0")).join("");
   }
-
   function renderChart() {
     const card = $("taChartCard");
     const cls = $("taClass").value, site = $("taSite").value, ms = metrics();
     const people = S.people.filter(p => S.selected[p.key] && sessOf(p, cls).length);
     const sub = [site === "all" ? "Алмалы и Ашыктас" : site, cls === "all" ? "все классы техники" : cls].join(" · ");
-    const head = `<div style="font-size:14px;font-weight:800;color:var(--navy)">Хронометраж погрузки: первый и последний замер</div>
+    const head = `<div style="font-size:14px;font-weight:800;color:var(--navy)">Хронометраж погрузки</div>
       <div style="font-size:11px;color:var(--gray)">${esc(sub)}. Значения по замеру — среднее по всем самосвалам за день.</div>`;
     if (!people.length) {
       card.innerHTML = head + `<div style="padding:18px 0;font-size:12px;color:var(--gray)">Отметьте операторов в списке выше — они появятся здесь.</div>`;
       return;
     }
-    const anyTwo = people.some(p => sessOf(p, cls).length > 1);
-    const legend = anyTwo ? `<div style="font-size:11px;color:var(--gray);margin-top:4px">Серый столбик — первый замер, цветной — последний.</div>` : "";
+    const rows = people.map(p => ({ p, v: ms.map(m => firstLast(p, cls, m.key)) }));
+    const anyTwo = rows.some(r => r.v.some(fl => fl && fl.count > 1));
+    const units = Array.from(new Set(ms.map(m => m.unit)));
+    const common = units.length === 1;
+    const maxOf = m => Math.max(0, ...rows.map(r => { const fl = r.v[ms.indexOf(m)]; return fl ? Math.max(fl.a, fl.b) : 0; }));
+    const topCommon = niceMax(Math.max(...ms.map(maxOf)) * 1.12);
+    const topBy = {}; ms.forEach(m => { topBy[m.key] = (maxOf(m) || 1) * 1.15; });
+
+    // ширина: на оператора — столбики всех показателей (по одному или по два)
+    const perMetric = anyTwo ? 2 : 1;
+    const bw = ms.length * perMetric > 6 ? 14 : 20;
+    const groupW = ms.length * (perMetric * bw + (perMetric - 1) * 2) + (ms.length - 1) * 6 + 26;
+    const L = common ? 40 : 10, R = 8, T = 22, B = 42, H = 250;
+    const W = Math.max(560, L + R + rows.length * Math.max(groupW, 84));
+    const gw = (W - L - R) / rows.length;
+    const y = (v, m) => T + (1 - v / (common ? topCommon : topBy[m.key])) * (H - T - B);
+    const y0 = T + (H - T - B);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W > 900 ? W : "100%"}" style="display:block;${W > 900 ? "" : "max-width:" + W + "px"}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Хронометраж погрузки">`;
+    if (common) {
+      for (let i = 1; i <= 4; i++) {
+        const v = topCommon * i / 4, yy = T + (1 - i / 4) * (H - T - B);
+        s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#EEEBE4"/>`;
+        s += `<text x="${L - 6}" y="${yy + 4}" font-size="10" fill="#9A958A" text-anchor="end">${fmt(v)}</text>`;
+      }
+    }
+    s += `<line x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}" stroke="#CFCAC0"/>`;
+    const fs = bw < 18 ? 9 : 10;
+    rows.forEach((r, i) => {
+      const cx = L + i * gw + gw / 2;
+      let x = cx - (groupW - 26) / 2;
+      ms.forEach((m, mi) => {
+        const fl = r.v[mi];
+        const unit = m.unit ? " " + m.unit : "";
+        if (!fl) { x += perMetric * bw + (perMetric - 1) * 2 + 6; return; }
+        const bars = fl.count > 1 ? [[fl.a, tint(MCOL[m.key]), fl.first], [fl.b, MCOL[m.key], fl.last]] : [[fl.b, MCOL[m.key], fl.last]];
+        if (anyTwo && fl.count === 1) x += bw + 2; // одиночный столбик ставим на место «последнего»
+        bars.forEach(([v, col, se]) => {
+          s += `<rect x="${x}" y="${y(v, m)}" width="${bw}" height="${y0 - y(v, m)}" rx="2" fill="${col}"><title>${esc(r.p.name)} — ${esc(m.name)}: ${fmt(v)}${unit}, ${esc(se.date)}, ${esc(se.equipmentModel)}</title></rect>`;
+          s += `<text x="${x + bw / 2}" y="${y(v, m) - 3}" font-size="${fs}" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
+          x += bw + 2;
+        });
+        x += 4;
+      });
+      const nm = shortName(r.p.name).split(" ");
+      const one = r.v.every(fl => !fl || fl.count < 2);
+      s += `<text x="${cx}" y="${H - B + 16}" font-size="11" fill="#1C1B19" text-anchor="middle">${esc(nm[0] || "")}</text>`;
+      s += `<text x="${cx}" y="${H - B + 30}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${anyTwo && one ? " (1 зам.)" : ""}</text>`;
+    });
+    s += `</svg>`;
+
+    const legend = `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--navy);margin:6px 0 2px">` +
+      ms.map(m => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${MCOL[m.key]};display:inline-block"></span>${esc(m.name)}${m.unit ? ", " + m.unit : ""}${m.better === "down" ? " (меньше — лучше)" : m.better === "up" ? " (больше — лучше)" : ""}</span>`).join("") + `</div>` +
+      (anyTwo ? `<div style="font-size:11px;color:var(--gray)">Светлый столбик — первый замер, насыщенный — последний.</div>` : "") +
+      (common ? "" : `<div style="font-size:11px;color:var(--gray)">У показателей разные единицы, поэтому высота столбика сравнивается только внутри своего цвета. Точное значение — над столбиком.</div>`);
+
+    const summary = ms.map(m => {
+      const unit = m.unit ? " " + m.unit : "";
+      const fls = rows.map(r => r.v[ms.indexOf(m)]).filter(Boolean);
+      const pairs = fls.filter(fl => fl.count > 1);
+      if (pairs.length) {
+        const avgA = avg(pairs.map(fl => fl.a)), avgB = avg(pairs.map(fl => fl.b));
+        const d = round1(avgB - avgA);
+        return `<div><b>${esc(m.name)}:</b> с повторным замером ${pairs.length}, в среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b>${unit} <b style="color:${deltaColor(d, m.better)}">${d === 0 ? "без изменений" : fmtD(d)}</b></div>`;
+      }
+      return `<div><b>${esc(m.name)}:</b> среднее по выбранным ${fmt(avg(fls.map(fl => fl.b)))}${unit}</div>`;
+    }).join("");
     const classes = Array.from(new Set(people.map(p => { const l = sessOf(p, cls); return l[l.length - 1].cls; })));
-    const mix = classes.length > 1 ? `<div style="font-size:11px;color:${C_BAD};margin-top:8px">На диаграммах разные классы техники (${esc(classes.join(", "))}) — сравнение между ними нечестное.</div>` : "";
-    card.innerHTML = head + legend + ms.map(m => panelHtml(m, people, cls)).join(`<div style="border-top:1px solid var(--border);margin-top:10px"></div>`) + mix;
+    const mix = classes.length > 1 ? `<div style="font-size:11px;color:${C_BAD};margin-top:6px">На диаграмме разные классы техники (${esc(classes.join(", "))}) — сравнение между ними нечестное.</div>` : "";
+    card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` +
+      `<div style="font-size:12px;color:var(--navy);line-height:1.6;margin-top:4px">${summary}</div>` + mix;
   }
 
   async function downloadPng() {
