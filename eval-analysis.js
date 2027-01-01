@@ -11,7 +11,18 @@
     { key: "block2Score", name: "Техническое состояние" },
     { key: "block3Score", name: "Эксплуатация" },
   ];
-  const C_FIRST = "#A8A294", C_LAST = "#2FA875", C_UP = "#2FA875", C_DOWN = "#E5484D";
+  const C_UP = "#2FA875", C_DOWN = "#E5484D";
+  const SCOL = { overallAvg: "#0F766E", block1Score: "#2B6CB0", block2Score: "#E8940C", block3Score: "#2FA875" };
+  // Отмеченные разделы (галочки). Ничего не отмечено — берём эксплуатацию.
+  function sections() {
+    const sel = SECTIONS.filter(x => { const cb = document.getElementById("eaS_" + x.key); return cb && cb.checked; });
+    return sel.length ? sel : [SECTIONS[3]];
+  }
+  function tint(hex) {
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const mix = c => Math.round(c + (255 - c) * 0.55);
+    return "#" + [mix(r), mix(g), mix(b)].map(c => c.toString(16).padStart(2, "0")).join("");
+  }
   const S = { loaded: false, loading: false, evals: [], people: [], selected: {}, fetch: null, root: null };
 
   function esc(s) {
@@ -72,7 +83,7 @@
   function layout() {
     const types = Array.from(new Set(S.evals.map(e => e.equipmentType).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ru"));
     S.root.innerHTML = `
-      <div class="hint" style="margin-bottom:10px">Все, кто прошёл оценку работы. Отметьте галочкой сотрудников, которых нужно показать на диаграмме: в списке все оценки каждого по датам, на диаграмме — первая и последняя оценка и изменение между ними.</div>
+      <div class="hint" style="margin-bottom:10px">Все, кто прошёл оценку работы. Отметьте галочкой сотрудников, которых нужно показать на диаграмме: в списке все оценки каждого по датам, на диаграмме — первая и последняя оценка по отмеченным разделам.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <input type="text" id="eaSearch" placeholder="Найти по фамилии..." style="flex:1 1 200px;max-width:280px">
         <select id="eaSite" style="max-width:160px">
@@ -95,16 +106,15 @@
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0 8px">
         <div style="font-size:14px;font-weight:800;color:var(--navy)">Сравнительная диаграмма</div>
-        <select id="eaSection" style="max-width:220px">
-          ${SECTIONS.map(s => `<option value="${s.key}"${s.key === "block3Score" ? " selected" : ""}>${s.name}</option>`).join("")}
-        </select>
+        <span style="font-size:12px;color:var(--gray)">Разделы:</span>
+        ${SECTIONS.map(x => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--navy);white-space:nowrap"><input type="checkbox" id="eaS_${x.key}"${x.key === "block3Score" ? " checked" : ""}>${x.name}</label>`).join("")}
         <button type="button" class="btn-ghost" id="eaPng" style="padding:6px 12px;font-size:12px">Скачать картинку</button>
         <button type="button" class="btn-ghost" id="eaPrint" style="padding:6px 12px;font-size:12px">Печать</button>
       </div>
       <div id="eaChartCard" style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fff"></div>`;
     ["eaSearch"].forEach(id => $(id).addEventListener("input", renderList));
     ["eaSite", "eaType", "eaOnly2"].forEach(id => $(id).addEventListener("change", () => { renderList(); renderChart(); }));
-    $("eaSection").addEventListener("change", () => { renderList(); renderChart(); });
+    SECTIONS.forEach(x => $("eaS_" + x.key).addEventListener("change", () => { renderList(); renderChart(); }));
     $("eaAll").addEventListener("click", () => { visible().forEach(p => { S.selected[p.key] = true; }); renderList(); renderChart(); });
     $("eaNone").addEventListener("click", () => { S.selected = {}; renderList(); renderChart(); });
     $("eaPng").addEventListener("click", downloadPng);
@@ -136,99 +146,97 @@
   }
 
   function renderList() {
-    const type = $("eaType").value, sec = $("eaSection").value;
+    const type = $("eaType").value, ss = sections();
     const rows = visible();
-    const th = s => `<th style="text-align:left;padding:7px 8px;font-size:11px;color:var(--gray);font-weight:700;border-bottom:1px solid var(--border);position:sticky;top:0;background:#fff">${s}</th>`;
-    const td = (s, st) => `<td style="padding:6px 8px;font-size:12px;border-bottom:1px solid var(--border);${st || ""}">${s}</td>`;
+    const th = t => `<th style="text-align:left;padding:7px 8px;font-size:11px;color:var(--gray);font-weight:700;border-bottom:1px solid var(--border);position:sticky;top:0;background:#fff">${t}</th>`;
+    const td = (t, st) => `<td style="padding:6px 8px;font-size:12px;border-bottom:1px solid var(--border);vertical-align:top;${st || ""}">${t}</td>`;
     $("eaList").innerHTML = rows.length ? `
       <table style="width:100%;border-collapse:collapse">
-        <thead><tr>${th("")}${th("Сотрудник")}${th("Участок")}${th("Оценки по датам")}${th("Изменение")}</tr></thead>
+        <thead><tr>${th("")}${th("Сотрудник")}${th("Участок")}${th("Оценки по датам" + (ss.length > 1 ? ": " + ss.map(x => x.name.toLowerCase()).join(" / ") : ""))}${th("Изменение")}</tr></thead>
         <tbody>${rows.map(p => {
-          const fl = firstLast(p, type, sec);
-          const all = evalsOf(p, type).filter(e => num(e[sec]) !== null);
-          const dates = all.map(e => `<span style="display:inline-block;white-space:nowrap;margin:1px 8px 1px 0"><span style="color:var(--gray)">${esc(e.date)}</span> <b>${fmt(num(e[sec]))}</b></span>`).join("") || "—";
-          let delta = "";
-          if (fl && fl.count > 1) {
+          const all = evalsOf(p, type);
+          const dates = all.map(e => `<span style="display:inline-block;white-space:nowrap;margin:1px 10px 1px 0"><span style="color:var(--gray)">${esc(e.date)}</span> <b>${ss.map(x => fmt(num(e[x.key]))).join(" / ")}</b></span>`).join("") || "—";
+          const deltas = ss.map(x => {
+            const fl = firstLast(p, type, x.key);
+            if (!fl || fl.count < 2) return "";
             const d = Math.round((fl.b - fl.a) * 100) / 100;
-            delta = d === 0 ? `<span style="color:var(--gray)">0</span>` : `<b style="color:${d > 0 ? C_UP : C_DOWN}">${fmtD(d)}</b>`;
-          }
+            const label = ss.length > 1 ? `<span style="color:var(--gray);font-weight:400">${esc(x.name)}:</span> ` : "";
+            return `<div style="white-space:nowrap">${label}${d === 0 ? `<span style="color:var(--gray)">0</span>` : `<b style="color:${d > 0 ? C_UP : C_DOWN}">${fmtD(d)}</b>`}</div>`;
+          }).join("");
           return `<tr>${td(`<input type="checkbox" data-k="${esc(p.key)}" ${S.selected[p.key] ? "checked" : ""}>`, "width:28px")}
             ${td(`<b>${esc(p.name)}</b><div style="font-size:11px;color:var(--gray)">${esc(p.position)}</div>`)}
-            ${td(esc(p.site))}${td(dates)}${td(delta, "text-align:center")}</tr>`;
+            ${td(esc(p.site))}${td(dates)}${td(deltas)}</tr>`;
         }).join("")}</tbody></table>` : `<div style="padding:14px;font-size:12px;color:var(--gray)">Никого не найдено.</div>`;
     updateCount();
   }
 
-  function chartTitle() {
-    const sec = SECTIONS.find(s => s.key === $("eaSection").value).name;
-    const site = $("eaSite").value, type = $("eaType").value;
-    return {
-      title: "Результаты обучения: первая и последняя оценка",
-      sub: [sec, site === "all" ? "Алмалы и Ашыктас" : site, type === "all" ? "все типы техники" : type].join(" · "),
-    };
-  }
-
+  // Все отмеченные разделы в одной диаграмме, общая шкала 1–5. У каждого сотрудника группа
+  // столбиков, цвет — раздел. При двух оценках и больше: светлый — первая, насыщенный — последняя.
   function renderChart() {
     const card = $("eaChartCard");
-    const type = $("eaType").value, sec = $("eaSection").value;
-    const data = S.people.filter(p => S.selected[p.key]).map(p => ({ p, fl: firstLast(p, type, sec) })).filter(x => x.fl);
-    const t = chartTitle();
-    const head = `<div style="font-size:14px;font-weight:800;color:var(--navy)">${esc(t.title)}</div>
-      <div style="font-size:11px;color:var(--gray);margin-bottom:6px">${esc(t.sub)}. Шкала 1–5.</div>`;
-    if (!data.length) {
+    const type = $("eaType").value, site = $("eaSite").value, ss = sections();
+    const people = S.people.filter(p => S.selected[p.key] && evalsOf(p, type).length);
+    const sub = [site === "all" ? "Алмалы и Ашыктас" : site, type === "all" ? "все типы техники" : type].join(" · ");
+    const head = `<div style="font-size:14px;font-weight:800;color:var(--navy)">Результаты обучения: оценки работы</div>
+      <div style="font-size:11px;color:var(--gray)">${esc(sub)}. Шкала 1–5.</div>`;
+    if (!people.length) {
       card.innerHTML = head + `<div style="padding:18px 0;font-size:12px;color:var(--gray)">Отметьте сотрудников в списке выше — они появятся здесь.</div>`;
       return;
     }
-    const n = data.length;
-    const L = 26, R = 8, T = 30, B = 44;
-    const W = Math.max(560, L + R + n * (n > 12 ? 64 : 84)), H = 250;
-    const gw = (W - L - R) / n;
-    const bw = Math.min(30, (gw - 18) / 2);
+    const rows = people.map(p => ({ p, v: ss.map(x => firstLast(p, type, x.key)) }));
+    const anyTwo = rows.some(r => r.v.some(fl => fl && fl.count > 1));
+    const per = anyTwo ? 2 : 1;
+    const bw = ss.length * per > 6 ? 14 : 20;
+    const groupW = ss.length * (per * bw + (per - 1) * 2) + (ss.length - 1) * 6 + 26;
+    const L = 26, R = 8, T = 22, B = 42, H = 250;
+    const W = Math.max(560, L + R + rows.length * Math.max(groupW, 84));
+    const gw = (W - L - R) / rows.length;
     const y = v => T + (5 - v) * ((H - T - B) / 5);
-    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W > 900 ? W : "100%"}" style="display:block;${W > 900 ? "" : "max-width:" + W + "px"}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(t.title)}">`;
+    const y0 = y(0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W > 900 ? W : "100%"}" style="display:block;${W > 900 ? "" : "max-width:" + W + "px"}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Оценки работы">`;
     for (let v = 1; v <= 5; v++) {
       s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#EEEBE4"/>`;
       s += `<text x="${L - 6}" y="${y(v) + 4}" font-size="10" fill="#9A958A" text-anchor="end">${v}</text>`;
     }
-    s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#CFCAC0"/>`;
-    data.forEach(({ p, fl }, i) => {
+    s += `<line x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}" stroke="#CFCAC0"/>`;
+    const fsz = bw < 18 ? 9 : 10;
+    rows.forEach((r, i) => {
       const cx = L + i * gw + gw / 2;
-      const two = fl.count > 1;
-      const bars = two ? [[fl.a, C_FIRST, fl.first], [fl.b, C_LAST, fl.last]] : [[fl.b, C_LAST, fl.last]];
-      const x0 = cx - (bars.length * bw + (bars.length - 1) * 3) / 2;
-      bars.forEach(([v, col, e], j) => {
-        const x = x0 + j * (bw + 3);
-        s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="2" fill="${col}"><title>${esc(p.name)}: ${fmt(v)} — ${esc(e.date)}${e.equipmentModel ? ", " + esc(e.equipmentModel) : ""}</title></rect>`;
-        s += `<text x="${x + bw / 2}" y="${y(v) - 4}" font-size="10.5" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
+      let x = cx - (groupW - 26) / 2;
+      ss.forEach((sec, si) => {
+        const fl = r.v[si];
+        if (!fl) { x += per * bw + (per - 1) * 2 + 6; return; }
+        const bars = fl.count > 1 ? [[fl.a, tint(SCOL[sec.key]), fl.first], [fl.b, SCOL[sec.key], fl.last]] : [[fl.b, SCOL[sec.key], fl.last]];
+        if (anyTwo && fl.count === 1) x += bw + 2;
+        bars.forEach(([v, col, e]) => {
+          s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${y0 - y(v)}" rx="2" fill="${col}"><title>${esc(r.p.name)} — ${esc(sec.name)}: ${fmt(v)}, ${esc(e.date)}${e.equipmentModel ? ", " + esc(e.equipmentModel) : ""}</title></rect>`;
+          s += `<text x="${x + bw / 2}" y="${y(v) - 3}" font-size="${fsz}" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
+          x += bw + 2;
+        });
+        x += 4;
       });
-      if (two) {
-        const d = Math.round((fl.b - fl.a) * 100) / 100;
-        s += `<text x="${cx}" y="${T - 14}" font-size="11" font-weight="700" fill="${d > 0 ? C_UP : d < 0 ? C_DOWN : "#7A7568"}" text-anchor="middle">${d === 0 ? "0" : fmtD(d)}</text>`;
-      }
-      const nm = shortName(p.name).split(" ");
+      const nm = shortName(r.p.name).split(" ");
+      const one = r.v.every(fl => !fl || fl.count < 2);
       s += `<text x="${cx}" y="${H - B + 16}" font-size="11" fill="#1C1B19" text-anchor="middle">${esc(nm[0] || "")}</text>`;
-      s += `<text x="${cx}" y="${H - B + 30}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${two ? "" : " (1 оц.)"}</text>`;
+      s += `<text x="${cx}" y="${H - B + 30}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${anyTwo && one ? " (1 оц.)" : ""}</text>`;
     });
     s += `</svg>`;
-
-    const pairs = data.filter(x => x.fl.count > 1);
-    let summary = "";
-    if (pairs.length) {
-      const avgA = pairs.reduce((a, x) => a + x.fl.a, 0) / pairs.length;
-      const avgB = pairs.reduce((a, x) => a + x.fl.b, 0) / pairs.length;
-      const up = pairs.filter(x => x.fl.b > x.fl.a).length, down = pairs.filter(x => x.fl.b < x.fl.a).length;
-      const d = Math.round((avgB - avgA) * 100) / 100;
-      summary = `<div style="font-size:12px;color:var(--navy);margin-top:6px;line-height:1.5">
-        С повторной оценкой: ${pairs.length}. В среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b>
-        <b style="color:${d > 0 ? C_UP : d < 0 ? C_DOWN : "#7A7568"}">${d === 0 ? "без изменений" : fmtD(d)}</b>.
-        Улучшили результат: ${up}, без изменений: ${pairs.length - up - down}, снизили: ${down}.</div>`;
-    }
-    const single = data.length - pairs.length;
-    const legend = `<div style="display:flex;gap:14px;font-size:11px;color:var(--navy);margin-bottom:4px">
-      <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${C_FIRST};display:inline-block"></span>Первая оценка</span>
-      <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${C_LAST};display:inline-block"></span>Последняя оценка</span></div>`;
-    card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` + summary +
-      (single ? `<div style="font-size:11px;color:var(--gray);margin-top:2px">С одной оценкой: ${single} — показан один столбик.</div>` : "");
+    const legend = `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--navy);margin:6px 0 2px">` +
+      ss.map(x => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${SCOL[x.key]};display:inline-block"></span>${esc(x.name)}</span>`).join("") + `</div>` +
+      (anyTwo ? `<div style="font-size:11px;color:var(--gray)">Светлый столбик — первая оценка, насыщенный — последняя.</div>` : "");
+    const summary = ss.map(x => {
+      const fls = rows.map(r => r.v[ss.indexOf(x)]).filter(Boolean);
+      const pairs = fls.filter(fl => fl.count > 1);
+      if (pairs.length) {
+        const avgA = pairs.reduce((a, fl) => a + fl.a, 0) / pairs.length, avgB = pairs.reduce((a, fl) => a + fl.b, 0) / pairs.length;
+        const d = Math.round((avgB - avgA) * 100) / 100;
+        const up = pairs.filter(fl => fl.b > fl.a).length, down = pairs.filter(fl => fl.b < fl.a).length;
+        return `<div><b>${esc(x.name)}:</b> с повторной оценкой ${pairs.length}, в среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b> <b style="color:${d > 0 ? C_UP : d < 0 ? C_DOWN : "#7A7568"}">${d === 0 ? "без изменений" : fmtD(d)}</b>; улучшили ${up}, без изменений ${pairs.length - up - down}, снизили ${down}</div>`;
+      }
+      return `<div><b>${esc(x.name)}:</b> среднее по выбранным ${fmt(fls.reduce((a, fl) => a + fl.b, 0) / fls.length)}</div>`;
+    }).join("");
+    card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` +
+      `<div style="font-size:12px;color:var(--navy);line-height:1.6;margin-top:4px">${summary}</div>`;
   }
 
   async function downloadPng() {
