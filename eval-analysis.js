@@ -232,19 +232,45 @@
     const legend = `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--navy);margin:6px 0 2px">` +
       ss.map(x => `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${SCOL[x.key]};display:inline-block"></span>${esc(x.name)}</span>`).join("") + `</div>` +
       (anyTwo ? `<div style="font-size:11px;color:var(--gray)">Светлый столбик — первая оценка, насыщенный — последняя.</div>` : "");
-    const summary = ss.map(x => {
-      const fls = rows.map(r => r.v[ss.indexOf(x)]).filter(Boolean);
-      const pairs = fls.filter(fl => fl.count > 1);
+    // Резюме: короткий текст по отмеченным разделам, собирается из тех же цифр, что на диаграмме
+    const sn = p => shortName(p.name);
+    const nPairs = rows.filter(r => r.v.some(fl => fl && fl.count > 1)).length;
+    const lines = [`Выбрано сотрудников: ${rows.length}${nPairs ? `, с повторной оценкой: ${nPairs}` : ", повторных оценок нет"}.`];
+    ss.forEach(x => {
+      const si = ss.indexOf(x);
+      const items = rows.map(r => ({ p: r.p, fl: r.v[si] })).filter(it => it.fl);
+      if (!items.length) return;
+      const pairs = items.filter(it => it.fl.count > 1);
+      let t = `<b>${esc(x.name)}.</b> `;
       if (pairs.length) {
-        const avgA = pairs.reduce((a, fl) => a + fl.a, 0) / pairs.length, avgB = pairs.reduce((a, fl) => a + fl.b, 0) / pairs.length;
+        const avgA = pairs.reduce((a, it) => a + it.fl.a, 0) / pairs.length, avgB = pairs.reduce((a, it) => a + it.fl.b, 0) / pairs.length;
         const d = Math.round((avgB - avgA) * 100) / 100;
-        const up = pairs.filter(fl => fl.b > fl.a).length, down = pairs.filter(fl => fl.b < fl.a).length;
-        return `<div><b>${esc(x.name)}:</b> с повторной оценкой ${pairs.length}, в среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b> <b style="color:${d > 0 ? C_UP : d < 0 ? C_DOWN : "#7A7568"}">${d === 0 ? "без изменений" : fmtD(d)}</b>; улучшили ${up}, без изменений ${pairs.length - up - down}, снизили ${down}</div>`;
+        const up = pairs.filter(it => it.fl.b > it.fl.a), down = pairs.filter(it => it.fl.b < it.fl.a);
+        if (!up.length && !down.length) t += `Без изменений у всех ${pairs.length} с повторной оценкой (в среднем ${fmt(avgB)}).`;
+        else {
+          t += `В среднем ${fmt(avgA)} → ${fmt(avgB)} (<span style="color:${d > 0 ? C_UP : d < 0 ? C_DOWN : "#7A7568"};font-weight:700">${d === 0 ? "0" : fmtD(d)}</span>). Улучшили ${up.length} из ${pairs.length}` + (down.length ? `, снизили ${down.length}` : "") + ".";
+          const best = up.slice().sort((a, b) => (b.fl.b - b.fl.a) - (a.fl.b - a.fl.a))[0];
+          if (best) t += ` Наибольший рост — ${esc(sn(best.p))} (${fmtD(Math.round((best.fl.b - best.fl.a) * 100) / 100)}).`;
+          if (down.length) t += ` Снизили: ${down.map(it => `${esc(sn(it.p))} (${fmtD(Math.round((it.fl.b - it.fl.a) * 100) / 100)})`).join(", ")}.`;
+        }
+      } else {
+        const avgB = items.reduce((a, it) => a + it.fl.b, 0) / items.length;
+        t += `Средний балл ${fmt(avgB)}.`;
+        if (items.length > 1) {
+          const sorted = items.slice().sort((a, b) => b.fl.b - a.fl.b);
+          if (sorted[0].fl.b !== sorted[sorted.length - 1].fl.b)
+            t += ` Выше всех — ${esc(sn(sorted[0].p))} (${fmt(sorted[0].fl.b)}), ниже всех — ${esc(sn(sorted[sorted.length - 1].p))} (${fmt(sorted[sorted.length - 1].fl.b)}).`;
+        }
       }
-      return `<div><b>${esc(x.name)}:</b> среднее по выбранным ${fmt(fls.reduce((a, fl) => a + fl.b, 0) / fls.length)}</div>`;
-    }).join("");
+      const low = items.filter(it => it.fl.b < 3);
+      if (low.length) t += ` <span style="color:${C_DOWN}">Ниже 3 по последней оценке: ${low.map(it => `${esc(sn(it.p))} (${fmt(it.fl.b)})`).join(", ")}.</span>`;
+      lines.push(t);
+    });
+    const summary = `<div style="margin-top:8px;padding:8px 10px;background:#F7F5F0;border-radius:8px">
+      <div style="font-size:12px;font-weight:800;color:var(--navy);margin-bottom:2px">Резюме</div>
+      ${lines.map(l => `<div>${l}</div>`).join("")}</div>`;
     card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` +
-      `<div style="font-size:12px;color:var(--navy);line-height:1.6;margin-top:4px">${summary}</div>`;
+      `<div style="font-size:12px;color:var(--navy);line-height:1.6">${summary}</div>`;
   }
 
   async function downloadPng() {
