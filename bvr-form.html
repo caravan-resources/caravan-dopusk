@@ -70,6 +70,11 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
 .plan.warnc { background:var(--amberbg); border-color:var(--amber); } .plan.warnc .st { color:var(--amber); }
 .plan.bad { background:var(--redbg); border-color:var(--red); } .plan.bad .st { color:var(--red); }
 .lg { font-size:12px; color:var(--gray); margin-top:6px; line-height:1.5; }
+.qbtn { border:1.5px solid var(--border); background:#fff; }
+.qi { border-left:4px solid var(--amber); background:#fff; border-radius:8px; padding:8px 10px; margin-top:8px; font-size:14px; box-shadow:0 1px 4px rgba(0,0,0,.05); }
+.qi.seen { border-left-color:var(--green); } .qi.bad { border-left-color:var(--red); }
+.qt { overflow-wrap:anywhere; } .qs { font-size:12px; color:var(--gray); margin-top:3px; } .qa { margin-top:5px; font-weight:700; color:var(--green); overflow-wrap:anywhere; }
+.qdlg { background:#fff; border-radius:14px; padding:18px; max-width:420px; width:100%; max-height:92vh; overflow:auto; }
 </style>
 </head>
 <body>
@@ -79,6 +84,7 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
 
   <div id="scMain" class="screen active">
     <a class="back" id="backLink" href="#">&larr; К технике</a>
+    <div id="qBar" class="mb" style="display:none"><button class="btn qbtn" id="qOpen">Вопрос инженеру</button><div id="qMine"></div></div>
 
     <div class="card">
       <div class="card-title">Смена <small id="eqTitle"></small></div>
@@ -111,6 +117,7 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
         <div><label class="lb">Время, мин</label><input id="hM" inputmode="numeric" autocomplete="off"></div>
       </div>
       <div id="hWarn" class="warn" style="display:none"></div>
+      <div id="noPlan" class="plan warnc" style="display:none"></div>
       <div id="hPlan" class="plan" style="display:none"></div>
       <button class="btn btn-ghost" id="hScheme" style="display:none;margin-bottom:10px">Схема блока</button>
       <div id="hSchemeBox" style="display:none" class="mb"></div>
@@ -183,6 +190,7 @@ a.back { font-size:13px; color:var(--gray); text-decoration:none; display:inline
   </div>
 </div>
 
+<div id="qAsk" style="display:none;position:fixed;inset:0;background:rgba(13,27,62,.6);z-index:100;align-items:center;justify-content:center;padding:16px"></div>
 <div id="shiftAsk" style="display:none;position:fixed;inset:0;background:rgba(13,27,62,.6);z-index:100;align-items:center;justify-content:center;padding:16px"></div>
 
 <script src="outbox.js"></script>
@@ -347,6 +355,7 @@ async function flushQueue() {
     showNet(left.length ? "Не отправлено смен: " + left.length + ". Отправятся автоматически, когда появится связь." : "");
   } catch (e) { /* IndexedDB недоступна */ }
   flushing = false;
+  pollQ();
 }
 function showNet(t) { const b = $("netBox"); b.textContent = t; b.style.display = t ? "block" : "none"; }
 
@@ -724,7 +733,7 @@ function renderPlanUI() {
   $("hScheme").textContent = schemeOpen ? "Скрыть схему блока" : "Схема блока " + b;
   if (res) { const L = planStatus(b), used = res.holes.filter(h => L(h) !== "todo"); $("reList").innerHTML = (used.length ? used : res.holes).map(h => '<option value="' + esc(h.hole) + '">').join(""); }
   else $("reList").innerHTML = "";
-  renderScheme(); holeWarn();
+  renderScheme(); holeWarn(); renderNoPlan();
 }
 
 async function loadPlans() {
@@ -732,14 +741,14 @@ async function loadPlans() {
   const hasCache = Array.isArray(list);
   const wanted = l => { const w = (l || []).filter(b => b.status !== "closed").map(b => b.block); BLOCK_KEYS.map(k => S[k]).forEach(x => { x = String(x || "").trim(); if (x && w.indexOf(x) < 0 && (l || []).some(b => b.block === x)) w.push(x); }); return w; };
   if (hasCache) {
-    BLOCKS = list;
+    BLOCKS = list; plansChecked = true;
     wanted(list).forEach(b => { try { const c = JSON.parse(localStorage.getItem(K_PLAN(b)) || "null"); if (c && c.ok) PLANS[b] = c; } catch (e) {} });
     renderPlanUI();
   }
   const get = async (url, ms) => { const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms); try { return await (await fetch(url, { signal: ctrl.signal })).json(); } finally { clearTimeout(t); } };
   try {
     const r = await get(CFG.SHEET_URL + "?action=getDrillBlocks", hasCache ? 7000 : 30000);
-    if (Array.isArray(r)) { BLOCKS = r; try { localStorage.setItem(K_BLOCKS, JSON.stringify(r)); } catch (e) {} }
+    if (Array.isArray(r)) { BLOCKS = r; plansChecked = true; try { localStorage.setItem(K_BLOCKS, JSON.stringify(r)); } catch (e) {} }
   } catch (e) { /* остаётся кэш */ }
   await Promise.all(wanted(BLOCKS).map(async b => {
     try {
@@ -880,7 +889,7 @@ async function init() {
       const dr = loadDraft();
       if (dr) S = dr; else applyDefaults();
     }
-    renderAll();
+    renderAll(); renderQ();
     loadPlans();
     loadCached(CFG.SHEET_URL + "?action=list&site=" + encodeURIComponent(equipment.site || ""), "employees." + (equipment.site || ""), e => ({ id: e.id, name: e.name, position: e.position }))
       .then(emp => { EMPLOYEES = emp || []; }).catch(() => {});
@@ -891,6 +900,89 @@ async function init() {
     fail("Ошибка соединения", "Не удалось загрузить данные станка. Проверьте связь и обновите страницу. Если вы уже начали смену, введённое сохранено на телефоне.");
   }
 }
+// ── Вопрос инженеру: в панели БВР появляется красный «?» (01.01.2027) ──
+// Сервер: submitDrillQuestion (без PIN, только запись) и getDrillQuestionStatus (статус своих вопросов по clientId).
+// Без связи вопрос ложится в общую очередь outbox.js и уходит сам; clientId не даёт записать его дважды.
+const K_Q = "bvr.questions", Q_DAYS = 3;
+const Q_ST = { queue: "Ждёт связи, уйдёт сам", sent: "Отправлен, инженер ещё не смотрел", seen: "Инженер принял", bad: "Не принят сервером" };
+let plansChecked = false, qBusy = false;
+function qGet() { try { return JSON.parse(localStorage.getItem(K_Q) || "[]"); } catch (e) { return []; } }
+function qSet(a) { try { localStorage.setItem(K_Q, JSON.stringify(a.slice(-15))); } catch (e) {} }
+function qFresh(q) { return q.eq === EQ_ID && Date.now() - q.at < Q_DAYS * 86400000; }
+function qTime(t) { return new Date(t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: CFG.TZ }); }
+
+function renderQ() {
+  if (EDIT_ID) return;
+  $("qBar").style.display = "block";
+  $("qMine").innerHTML = qGet().filter(qFresh).reverse().map(q =>
+    '<div class="qi ' + esc(q.st) + '"><div class="qt">' + esc(q.text) + '</div><div class="qs">' + (q.block ? "Блок " + esc(q.block) + " · " : "") + esc(qTime(q.at)) +
+    " · <b>" + esc(Q_ST[q.st] || "") + (q.st === "seen" && q.seenAt ? " " + esc(String(q.seenAt).slice(0, 5) + String(q.seenAt).slice(10)) : "") + "</b>" +
+    (q.st === "bad" && q.err ? ": " + esc(q.err) : "") + "</div>" + (q.answer ? '<div class="qa">Ответ инженера: ' + esc(q.answer) + "</div>" : "") + "</div>").join("");
+}
+
+function renderNoPlan() {
+  const box = $("noPlan");
+  const miss = (EDIT_ID || !plansChecked) ? [] : blocksList().filter(b => !BLOCKS.some(x => String(x.block).indexOf(b) === 0));   // пока номер набирают, не мигаем
+  if (!miss.length) { box.style.display = "none"; return; }
+  box.innerHTML = "<b>Проекта блока " + esc(miss.join(", ")) + " в журнале пока нет.</b>" +
+    '<button class="btn btn-dark" style="margin-top:8px" id="noPlanAsk">Спросить инженера</button>';
+  box.style.display = "block";
+  $("noPlanAsk").onclick = () => openQ("Проекта блока " + miss.join(", ") + " нет в журнале бурения. Прошу выложить.", miss[0]);
+}
+
+function openQ(text, block) {
+  const box = $("qAsk"), who = S.emp ? S.emp.name : "";
+  box.innerHTML = '<div class="qdlg" role="dialog" aria-modal="true" aria-labelledby="qHead"><div id="qHead" style="font-weight:800;font-size:18px">Вопрос инженеру</div>' +
+    '<div class="lg">Инженер увидит его в панели БВР. Срочное по безопасности передавайте по рации.</div>' +
+    '<label class="lb" for="qBlock" style="margin-top:12px">Блок</label><input id="qBlock" inputmode="numeric" autocomplete="off" value="' + esc(block != null ? block : (blocksList()[0] || "")) + '">' +
+    '<label class="lb" for="qText" style="margin-top:10px">Вопрос</label><textarea id="qText" maxlength="600">' + esc(text || "") + "</textarea>" +
+    (who ? '<div class="lg">От: <b>' + esc(who) + "</b>, станок " + esc(EQ_ID) + "</div>" : '<label class="lb" for="qBy" style="margin-top:10px">Фамилия</label><input id="qBy" maxlength="80" autocomplete="off">') +
+    '<div class="err" id="qErr" role="alert"></div><button class="btn btn-gold" id="qSend">Отправить</button><button class="btn btn-ghost" style="margin-top:8px" id="qCancel">Отмена</button></div>';
+  box.style.display = "flex";
+  $("qCancel").onclick = () => { box.style.display = "none"; };
+  $("qSend").onclick = sendQ;
+  const t = $("qText"); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+}
+
+async function sendQ() {
+  const text = $("qText").value.trim(), by = S.emp ? S.emp.name : ($("qBy").value || "").trim(), block = $("qBlock").value.trim();
+  if (!text) { $("qErr").textContent = "Напишите вопрос."; $("qText").focus(); return; }
+  if (!by) { $("qErr").textContent = "Укажите фамилию или выберите оператора в смене."; $("qBy").focus(); return; }
+  const body = { action: "submitDrillQuestion", clientId: "q" + uid(), equipmentId: EQ_ID, block: block, by: by, text: text };
+  const rec = { id: body.clientId, eq: EQ_ID, at: Date.now(), block: block, text: text, st: "queue" };
+  $("qSend").disabled = true; $("qSend").textContent = "Отправляю…"; $("qErr").textContent = "";
+  let err = "";
+  try {
+    const r = await post(body);
+    if (r && r.ok) rec.st = "sent"; else err = (r && r.error) || "Вопрос не отправлен. Повторите.";
+  } catch (e) {
+    try { await OB.add({ id: body.clientId, createdAt: Date.now(), body: body, label: "Вопрос инженеру", after: null }); registerSync(); }
+    catch (e2) { err = "Нет связи, и телефон не смог сохранить вопрос. Повторите, когда появится связь."; }
+  }
+  if (err) { $("qErr").textContent = err; $("qSend").disabled = false; $("qSend").textContent = "Отправить"; return; }
+  const a = qGet(); a.push(rec); qSet(a);
+  $("qAsk").style.display = "none"; renderQ();
+}
+
+// Статус своих вопросов: ушли ли из очереди, принял ли инженер
+async function pollQ() {
+  if (EDIT_ID || qBusy) return;
+  const a = qGet(), open = a.filter(q => qFresh(q) && q.st !== "seen");
+  if (!open.length) return;
+  qBusy = true;
+  try {
+    let ob = []; try { ob = await OB.all(); } catch (e) {}
+    open.forEach(q => { const it = ob.find(i => i.id === q.id); if (it && it.lastError) { q.st = "bad"; q.err = it.lastError; } });
+    const r = await (await fetch(CFG.SHEET_URL + "?action=getDrillQuestionStatus&ids=" + encodeURIComponent(open.map(q => q.id).join(",")))).json();
+    if (r && r.ok && Array.isArray(r.items)) open.forEach(q => {
+      const s = r.items.find(x => x.clientId === q.id); if (!s) return;
+      q.st = s.status === "seen" ? "seen" : "sent"; q.seenAt = s.seenAt || ""; q.answer = s.answer || ""; delete q.err;
+    });
+  } catch (e) { /* нет связи — проверим в следующий раз */ }
+  qSet(a); renderQ(); qBusy = false;
+}
+$("qOpen").onclick = () => openQ("", null);
+
 init();
 </script>
 </body>

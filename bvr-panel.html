@@ -51,6 +51,20 @@ tr.miss td { background:var(--redbg); }
 #login { max-width:340px; margin:14vh auto; background:#fff; padding:28px; border-radius:14px; text-align:center; box-shadow:0 4px 20px rgba(0,0,0,.1); }
 #login input { width:100%; margin:14px 0 10px; padding:12px; }
 .hidden { display:none !important; }
+.dq-btn { position:relative; width:44px; height:44px; border-radius:50%; border:2px solid rgba(255,255,255,.35); background:transparent; color:rgba(255,255,255,.55); font:800 24px/1 inherit; font-family:inherit; cursor:pointer; flex-shrink:0; }
+.dq-btn.on { background:var(--red); border-color:#fff; color:#fff; box-shadow:0 0 0 4px rgba(220,38,38,.35); }
+.dq-btn:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+.dq-n { position:absolute; top:-6px; right:-8px; min-width:20px; height:20px; padding:0 5px; border-radius:10px; background:#fff; color:var(--red); font-size:12px; line-height:20px; font-weight:800; }
+@keyframes dqPulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.15); } }
+.dq-btn.on.pulse { animation:dqPulse 1s ease-in-out 6; }
+@media (prefers-reduced-motion: reduce) { .dq-btn.on.pulse { animation:none; } }
+.dq-dlg { width:min(640px,calc(100vw - 24px)); max-height:88vh; margin:auto; border:0; border-radius:14px; padding:16px; background:var(--light); color:var(--navy); }
+.dq-dlg::backdrop { background:rgba(11,26,53,.55); }
+.dq-card { background:#fff; border-radius:12px; padding:12px 14px; margin-top:10px; box-shadow:0 1px 6px rgba(0,0,0,.07); border-left:4px solid var(--border); }
+.dq-card.new { border-left-color:var(--red); }
+.dq-h { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; } .dq-h span, .dq-s { font-size:12px; color:var(--gray); }
+.dq-t { margin:6px 0; font-size:15px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.dq-a { display:flex; gap:8px; margin-top:6px; } .dq-a input { flex:1; min-width:0; }
 .moves { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; }
 .mv { border:1.5px solid var(--border); border-radius:10px; padding:10px 12px; background:#fff; }
 .mv.has { border-color:var(--gold); }
@@ -73,8 +87,15 @@ tr.miss td { background:var(--redbg); }
   <div id="loginErr" style="color:#DC2626;font-size:13px;margin-top:10px;display:none">Неверный PIN-код</div>
 </div>
 
+<dialog class="dq-dlg" id="dqDlg" aria-labelledby="dqHead">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b id="dqHead" style="font-size:18px">Вопросы буровиков</b><span><button class="btn" id="dqReload">Обновить</button> <button class="btn" id="dqClose">Закрыть</button></span></div>
+  <div style="margin-top:10px"><label for="dqBy" style="font-size:12px;font-weight:700;color:var(--gray)">Кто принимает (фамилия)</label><br><input id="dqBy" maxlength="80" style="width:100%;margin-top:4px"></div>
+  <div id="dqErr" style="color:var(--red);font-size:13px;margin-top:8px" role="alert"></div>
+  <div id="dqList"></div>
+</dialog>
+
 <div id="app" class="hidden">
-  <div class="top"><div><h1>Панель БВР</h1><div class="sub">Журнал бурения по сменам</div></div><div style="margin-left:auto" class="sub" id="loadInfo"></div><div id="fbHost"></div></div>
+  <div class="top"><div><h1>Панель БВР</h1><div class="sub">Журнал бурения по сменам</div></div><button type="button" class="dq-btn" id="dqBtn" aria-label="Вопросы буровиков">?</button><div style="margin-left:auto" class="sub" id="loadInfo"></div><div id="fbHost"></div></div>
   <div class="wrap">
     <div class="filters">
       <div><label>С даты</label><input type="date" id="fFrom"></div>
@@ -336,9 +357,72 @@ function fbContext() {
 }
 function failMsg(el, text, what) { el.textContent = text; if (window.FB) FB.link(el, what + " ", "ошибка «" + text + "»"); }
 
+// ── Вопросы буровиков из журнала бурения (01.01.2027) ──
+// Красный «?» вверху панели, когда есть непринятые вопросы. Сервер: getDrillQuestions, ackDrillQuestion (с пропуском панели).
+let DQ = null, dqLastOpen = -1;
+const DQ_BY = "bvr.checkBy", DQ_TITLE = document.title;
+function dqGetBy() { try { return localStorage.getItem(DQ_BY) || ""; } catch (e) { return ""; } }
+function dqBadge() {
+  const n = DQ ? DQ.filter(q => q.status === "new").length : 0, b = $("dqBtn");
+  b.classList.toggle("on", n > 0);
+  b.innerHTML = "?" + (n ? '<span class="dq-n">' + n + "</span>" : "");
+  b.title = n ? "Вопросы буровиков: новых " + n : "Вопросы буровиков";
+  b.setAttribute("aria-label", b.title);
+  document.title = (n ? "(" + n + ") " : "") + DQ_TITLE;
+}
+async function dqLoad() {
+  try {
+    const r = await fetch(CFG.SHEET_URL + "?action=getDrillQuestions&_=" + Date.now()).then(x => x.json());
+    if (!r || !r.ok || !Array.isArray(r.items)) throw new Error(r && r.error ? r.error : "ответ не распознан");
+    DQ = r.items; $("dqErr").textContent = "";
+  } catch (e) { $("dqErr").textContent = "Не удалось загрузить вопросы. Проверьте связь и нажмите «Обновить»."; }
+  const n = DQ ? DQ.filter(q => q.status === "new").length : 0;
+  if (dqLastOpen >= 0 && n > dqLastOpen && !$("dqDlg").open) $("dqBtn").classList.add("pulse");
+  dqLastOpen = n;
+  dqBadge();
+  // не перерисовываем под руками: недописанный ответ не теряется
+  const typing = Array.from($("dqList").querySelectorAll("input")).some(i => i.value || i === document.activeElement);
+  if ($("dqDlg").open && !typing) dqDraw();
+}
+function dqDraw() {
+  const L = (DQ || []).slice().sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1)).slice(0, 40);
+  $("dqList").innerHTML = L.map(q =>
+    '<div class="dq-card' + (q.status === "new" ? " new" : "") + '"><div class="dq-h"><b>Станок ' + esc(q.equipmentId) + (q.block ? " · блок " + esc(q.block) : "") + "</b><span>" + esc(q.createdAt) + "</span></div>" +
+    '<div class="dq-s">' + esc(q.by) + (q.site ? " · " + esc(q.site) : "") + (q.model ? " · " + esc(q.model) : "") + "</div>" +
+    '<div class="dq-t">' + esc(q.text) + "</div>" +
+    (q.status === "new"
+      ? '<div class="dq-a"><input id="dqA-' + esc(q.id) + '" maxlength="300" placeholder="Ответ буровику, необязательно (например: проект выложен)"><button class="btn btn-gold" data-ack="' + esc(q.id) + '">Принято</button></div>'
+      : '<div class="dq-s" style="color:var(--green)">Принял ' + esc(q.seenBy) + ", " + esc(q.seenAt) + (q.answer ? ". Ответ: " + esc(q.answer) : "") + "</div>") + "</div>").join("") ||
+    '<div class="dq-card">' + (DQ ? "Вопросов пока нет." : "Загружаю…") + "</div>";
+}
+async function dqAck(id, btn) {
+  const by = $("dqBy").value.trim();
+  if (!by) { $("dqErr").textContent = "Укажите свою фамилию вверху окна."; $("dqBy").focus(); return; }
+  try { localStorage.setItem(DQ_BY, by); } catch (e) {}
+  const inp = $("dqA-" + id), answer = inp ? inp.value.trim() : "";
+  btn.disabled = true; btn.textContent = "Сохраняю…";
+  let err = "";
+  try { const r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify({ action: "ackDrillQuestion", id: id, by: by, answer: answer }) }).then(x => x.json()); if (!r || !r.ok) err = (r && r.error) || "Не сохранилось. Повторите."; }
+  catch (e) { err = "Нет связи с сервером. Повторите."; }
+  if (err) { $("dqErr").textContent = err; btn.disabled = false; btn.textContent = "Принято"; return; }
+  const q = (DQ || []).find(x => x.id === id);
+  if (q) { q.status = "seen"; q.seenBy = by; q.seenAt = "только что"; q.answer = answer; }
+  dqBadge(); dqDraw(); dqLoad();
+}
+function dqInit() {
+  $("dqBtn").onclick = () => { $("dqBtn").classList.remove("pulse"); $("dqBy").value = $("dqBy").value || dqGetBy(); dqDraw(); $("dqDlg").showModal(); dqLoad(); };
+  $("dqClose").onclick = () => $("dqDlg").close();
+  $("dqReload").onclick = () => dqLoad();
+  $("dqList").addEventListener("click", e => { const b = e.target.closest("button[data-ack]"); if (b) dqAck(b.dataset.ack, b); });
+  dqBadge(); dqLoad();
+  setInterval(() => { if (!document.hidden) dqLoad(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) dqLoad(); });
+}
+
 async function init() {
   setPeriod("14");
   if (window.FB) FB.panel({ url: CFG.SHEET_URL, panel: "bvr", host: $("fbHost"), context: fbContext });
+  dqInit();
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { setPeriod(b.dataset.q); load(); });
   $("btnLoad").onclick = () => { load(); loadDayCheck(); };
   ["fRig", "fSmena"].forEach(id => $(id).onchange = render);
