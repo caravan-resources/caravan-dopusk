@@ -11,6 +11,7 @@
 <!-- Справочник организаций (свои ТОО + подрядчики) — общий с anketa.html и instructor.html -->
 <script src="orgs.js"></script>
 <script src="eval-dynamics.js?v=1"></script>
+<script src="eval-analysis.js?v=1"></script>
 <style>
 :root {
   --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A;
@@ -174,6 +175,7 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     <button id="navAccess" onclick="showScreen('access')">🪪 Сроки допусков</button>
     <button id="navTrainingPlan" onclick="showScreen('trainingPlan')">📚 График обучения</button>
     <button id="navEval" onclick="showScreen('eval')">🎯 Оценка</button>
+    <button id="navAnalysis" onclick="showScreen('analysis')">📊 Анализ обучения</button>
     <button id="navTiming" onclick="showScreen('timing')">⏱ Хронометраж</button>
     <button id="navArchive" onclick="showScreen('archive')">🗂 Архив</button>
     <button id="navRequirements" onclick="showScreen('requirements')">🎯 Требования</button>
@@ -498,6 +500,14 @@ td { padding:8px; border-bottom:1px solid var(--border); }
           <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px">Полная очередь</div>
           <div id="evalQueueFull"></div>
         </div>
+      </div>
+    </div>
+
+    <!-- ══ АНАЛИЗ ОБУЧЕНИЯ: сравнительная диаграмма по оценкам (eval-analysis.js) ══ -->
+    <div id="screenAnalysis" class="screen">
+      <div class="panel">
+        <div class="panel-title">📊 Анализ обучения</div>
+        <div id="evalAnalysisRoot"></div>
       </div>
     </div>
 
@@ -1261,12 +1271,15 @@ function logout() {
 }
 
 function showScreen(name) {
-  ["plan","history","catalog","group","eval","timing","archive","requirements","print","certPrint","roster","permit","import","testResults","access","trainingPlan"].forEach(s => {
+  ["plan","history","catalog","group","eval","analysis","timing","archive","requirements","print","certPrint","roster","permit","import","testResults","access","trainingPlan"].forEach(s => {
     document.getElementById("screen"+s.charAt(0).toUpperCase()+s.slice(1)).classList.remove("active");
     document.getElementById("nav"+s.charAt(0).toUpperCase()+s.slice(1)).classList.remove("active");
   });
   document.getElementById("screen"+name.charAt(0).toUpperCase()+name.slice(1)).classList.add("active");
   document.getElementById("nav"+name.charAt(0).toUpperCase()+name.slice(1)).classList.add("active");
+  if (name === "analysis" && window.EvalAnalysis) {
+    EvalAnalysis.open("evalAnalysisRoot", () => fetchWithRetry(`${CFG.SHEET_URL}?action=getEvaluationsList`, 40000, 3));
+  }
 }
 
 // Запрос с таймаутом и повтором — тот же проверенный способ, что и в
@@ -3646,6 +3659,7 @@ async function submitEvaluation() {
     document.getElementById("evalWorkType").value = "";
     renderEvalCriteriaBlocks();
     loadEvalHistoryFor(emp.id);
+    if (window.EvalAnalysis) EvalAnalysis.reset(); // новая оценка попадёт в «Анализ обучения» при следующем открытии
     loadEvalWorkTypes(); // новый вид работ (если был введён впервые) сразу попадёт в подсказки
     loadEvaluationInstructors();
     loadEvaluationSupervisors();
