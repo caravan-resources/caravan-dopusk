@@ -167,6 +167,16 @@ table.mini td { padding:6px 8px; border-bottom:1px solid var(--border); }
       <button class="btn ghost" id="btnChk" onclick="loadChecklists(true); loadStatusLog(true)">Обновить чек-листы и статусы</button>
     </div>
 
+    <div class="panel" style="margin-bottom:12px">
+      <h3>4. Итоги работникам на телефон</h3>
+      <div class="src-state" id="haulState">Водители и машинисты видят свой факт, план и остаток до плана на странице «Мой план вывозки» по личной ссылке. Отправляется то же, что в таблицах ниже за выбранный месяц и срез, без фильтров вахты, смены и поиска.</div>
+      <div class="src-state" id="haulSrvState"></div>
+      <button class="btn gold" id="btnHaulPub" onclick="haulPublish(false)">Отправить итоги работникам</button>
+      <button class="btn ghost" onclick="haulShowLinks()">Ссылки работникам</button>
+      <button class="btn ghost" onclick="loadServerTrips()">Рейсы Hexagon из Опербазы</button>
+      <div id="haulLinks" style="margin-top:10px"></div>
+    </div>
+
     <div class="banner err" id="errBanner"></div>
     <div class="banner warn" id="warnBanner"></div>
     <div class="banner info" id="infoBanner"></div>
@@ -983,7 +993,10 @@ function checkPin() {
   } else { $("loginErr").style.display = "block"; }
 }
 function logout() { try { sessionStorage.removeItem("dispMassAuth"); } catch (e) {} location.reload(); }
-(function () { let ok = false; try { ok = sessionStorage.getItem("dispMassAuth") === "1"; } catch (e) {} if (ok) { $("loginScreen").style.display = "none"; $("app").style.display = "block"; setTimeout(init, 0); } })();
+(function () { let ok = false; try { ok = sessionStorage.getItem("dispMassAuth") === "1"; } catch (e) {}
+  // ?auto=1 (запуск по расписанию): действующий пропуск панели (выдаётся на 7 дней) пускает без повторного PIN
+  if (!ok && /[?&]auto=1\b/.test(location.search) && window.PanelAuth && PanelAuth.has()) ok = true;
+  if (ok) { $("loginScreen").style.display = "none"; $("app").style.display = "block"; setTimeout(init, 0); } })();
 
 function banner(id, msg) { const b = $(id); if (msg) { b.textContent = msg; b.style.display = "block"; } else b.style.display = "none"; }
 
@@ -1003,7 +1016,9 @@ async function init() {
     } catch (e) {}
   }
   refreshMonths(); cutToData(true); updateSourceStates(); render();
+  if (/[?&]auto=1\b/.test(location.search)) { haulAuto(); return; }
   loadChecklists(false); loadStatusLog(false); loadAssignments(false);
+  fetch(CFG.SHEET_URL + "?action=haulStatus", { cache: "no-store" }).then(r => r.json()).then(j => { if (j && j.ok) { haulSrvLine(j.lastUpload); if (j.lastPublish) $("haulSrvState").insertAdjacentHTML("beforeend", (j.lastUpload ? "<br>" : "") + "Последняя отправка итогов работникам: <b>" + esc(j.lastPublish.month) + "</b>, " + new Date(j.lastPublish.at).toLocaleString("ru-RU") + ", строк " + j.lastPublish.count + (j.lastPublish.auto ? " (автоматически)" : "") + "."); } }).catch(() => {});
 }
 
 
@@ -2034,6 +2049,125 @@ function exportXlsx() {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(un), "Без работника");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Месяц", m], ["Срез до", $("fCutDate").value + " " + ($("fCutShift").value === SH_N ? "ночь" : "день")], ["Начало месяца", "19:00 последнего дня предыдущего месяца"], ["Фильтр: группа (вахта)", $("fVahta").value || "все"], ["Фильтр: смена", $("fShiftF").value ? ($("fShiftF").value === SH_N ? "ночь" : "день") : "обе"], ["Ремонт техники (Down)", $("fAdj").value === "1" ? "вычтен из плана смены" : "не вычитался"], ["Оператор рейса", $("fSrc").value === "chk" && TL ? "по чек-листам, запасной вариант — план" : "по плану"], ["Листы «Рейсы по экскаваторам» и «Рейсы по самосвалам»", "дата — производственные сутки: ночная смена, начатая в 19:00, относится к следующим суткам; поиск по ФИО и технике тоже применяется; итоги и план техники за смену — в первой строке каждой смены этой техники"]]), "Параметры");
   XLSX.writeFile(wb, "KPI_масса_" + m + ".xlsx");
+}
+
+// ── Итоги работникам на телефон и рейсы Hexagon из Опербазы (01.01.2027) ──
+// Программа на рабочем компьютере в сети карьера раз в сутки отправляет рейсы Hexagon в Опербазу
+// (uploadHaulTrips). Панель забирает их кнопкой «Рейсы Hexagon из Опербазы» (getHaulTrips) — это то же,
+// что загрузить лист «Рейсы» выгрузки. «Отправить итоги работникам» (publishHaul) передаёт посчитанные
+// здесь факт, план на срез, план месяца и смены по каждому человеку; работник видит только свои строки
+// на moi-vyvozka.html по личной ссылке с кодом (haulLinks). Режим dispatcher-mass.html?auto=1: после
+// входа панель сама забирает рейсы, обновляет чек-листы и отправляет итоги (для запуска по расписанию).
+let HAUL_LAST = null;   // последний собранный пакет: { month, workers }
+function haulPayload() {
+  const m = $("fMonth").value, plan0 = PLANS[m];
+  if (!plan0) throw new Error("Нет плана на месяц " + (m || "—") + ": загрузите книгу KPI.");
+  const plan = $("fRosSh").value === "1" ? fixPlanByRoster(plan0, m).plan : plan0;
+  const c = cutOrd();
+  const o = $("fSrc").value === "chk" && TL ? { tl: TL, match: MATCH, names: NAMES } : {};
+  const hasRos = Object.keys(ROS.months).length > 0;
+  const opts = Object.assign({}, o, { stat: STAT.shifts, adj: $("fAdj").value === "1", vahta: "", shift: "", ros: hasRos ? rosCode : null, rsh: hasRos ? rosShiftOrUndef : null });
+  const workers = [];
+  [["drivers", "drv"], ["exc", "exc"]].forEach(([kind, role]) => {
+    compute(plan, FACT.shifts, kind, m, c, opts).workers.forEach(w => {
+      if (!isReal(w.fio) || !(w.fact > 0 || w.plan > 0 || w.monthPlan > 0)) return;
+      const eqs = Object.keys(w.eq || {}).sort((a, b) => w.eq[b] - w.eq[a]);
+      const cells = Object.values(w.cells).filter(x => x.date.slice(0, 7) === m && (c < 0 || shiftOrd(x.date, x.sh) <= c) && (x.fact > 0 || x.plan > 0))
+        .map(x => [x.date, x.sh === SH_N ? "Н" : "Д", x.eq, Math.round(x.fact * 10) / 10, Math.round(x.trips * 10) / 10, Math.round(x.plan * 10) / 10])
+        .sort((a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0).slice(0, 80);
+      workers.push({ k: normName(w.fio), fio: w.fio, role, fact: w.fact, trips: w.trips, plan: w.plan, monthPlan: w.monthPlan,
+        shiftsLeft: w.shiftsLeft || 0, eq: eqs.slice(0, 2).join(", "), cells });
+    });
+  });
+  return { month: m, cut: $("fCutDate").value, cutShift: $("fCutShift").value, workers };
+}
+async function haulPost(body) {
+  const r = await fetch(CFG.SHEET_URL, { method: "POST", body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && (j.message || j.error)) || "неожиданный ответ сервера");
+  return j;
+}
+async function haulPublish(auto) {
+  let p;
+  try { p = haulPayload(); } catch (e) { banner("errBanner", e.message); return false; }
+  if (!p.workers.length) { banner("errBanner", "Нечего отправлять: в выбранном месяце нет ни факта, ни плана по людям."); return false; }
+  if (!auto && !confirm("Отправить итоги за " + p.month + " (срез " + (p.cut ? fmtD(p.cut) : "—") + ") работникам: " + p.workers.length + " строк? Каждый увидит только свои цифры.")) return false;
+  $("btnHaulPub").disabled = true; $("haulSrvState").textContent = "Отправка итогов…";
+  try {
+    const j = await haulPost(Object.assign({ action: "publishHaul", auto: !!auto }, p));
+    HAUL_LAST = p;
+    $("haulSrvState").innerHTML = "Итоги за <b>" + esc(j.month) + "</b> отправлены: строк " + j.count + ", " + new Date(j.at).toLocaleString("ru-RU") + ".";
+    banner("infoBanner", "Итоги за " + j.month + " отправлены работникам (" + j.count + " строк).");
+    return true;
+  } catch (e) {
+    $("haulSrvState").textContent = "Итоги не отправлены: " + e.message;
+    banner("errBanner", "Итоги работникам не отправлены: " + e.message);
+    return false;
+  } finally { $("btnHaulPub").disabled = false; }
+}
+async function haulShowLinks() {
+  let p;
+  try { p = HAUL_LAST && HAUL_LAST.month === $("fMonth").value ? HAUL_LAST : haulPayload(); } catch (e) { banner("errBanner", e.message); return; }
+  const people = {}; p.workers.forEach(w => { const x = people[w.k] || (people[w.k] = { k: w.k, fio: w.fio, roles: [] }); x.roles.push(w.role === "exc" ? "машинист" : "водитель"); });
+  const list = Object.values(people).sort((a, b) => a.fio.localeCompare(b.fio, "ru"));
+  $("haulLinks").innerHTML = '<div class="sub">Получение ссылок…</div>';
+  let j;
+  try { j = await haulPost({ action: "haulLinks", keys: list.map(x => x.k) }); } catch (e) { $("haulLinks").innerHTML = '<div class="sub">Не удалось получить ссылки: ' + esc(e.message) + "</div>"; return; }
+  const base = new URL("moi-vyvozka.html", location.href).href;
+  list.forEach(x => { x.url = base + "?c=" + encodeURIComponent(j.links[x.k] || ""); });
+  HAUL_LINKS = list;
+  $("haulLinks").innerHTML = '<div class="sub" style="margin-bottom:6px">Ссылка у каждого своя и не меняется от месяца к месяцу. Отправьте её человеку один раз (кнопка WhatsApp откроет выбор контакта) или распечатайте листы с QR-кодами и раздайте. ' +
+    '<button class="btn ghost" onclick="haulPrintQr()">Печать QR-кодов</button></div>' +
+    '<table class="mini"><thead><tr><th>ФИО</th><th>Кто</th><th>Ссылка</th><th></th></tr></thead><tbody>' +
+    list.map((x, i) => "<tr><td><b>" + esc(x.fio) + "</b></td><td>" + esc(x.roles.join(", ")) + '</td><td><input readonly value="' + esc(x.url) + '" style="width:260px" onclick="this.select()"></td><td>' +
+      '<button class="btn ghost" onclick="haulCopy(' + i + ')">Копировать</button> <a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent("Ваш план и факт вывозки (ссылка личная): " + x.url) + '">WhatsApp</a></td></tr>').join("") +
+    "</tbody></table>";
+}
+let HAUL_LINKS = [];
+function haulCopy(i) { const x = HAUL_LINKS[i]; if (!x) return; try { navigator.clipboard.writeText(x.url); } catch (e) {} }
+function haulPrintQr() {
+  if (!HAUL_LINKS.length) return;
+  const w = window.open("", "_blank"); if (!w) { alert("Браузер не дал открыть окно печати."); return; }
+  const cards = HAUL_LINKS.map((x, i) => '<div class="c"><div class="q" id="q' + i + '"></div><b>' + esc(x.fio) + "</b><span>Мой план вывозки · ссылка личная</span></div>").join("");
+  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>QR — мой план вывозки</title><style>body{font-family:Arial,sans-serif;margin:10mm}.c{display:inline-block;width:60mm;margin:0 4mm 6mm 0;padding:4mm;border:1px dashed #999;text-align:center;vertical-align:top;page-break-inside:avoid}.q{width:44mm;height:44mm;margin:0 auto 3mm}.q img,.q canvas{width:44mm!important;height:44mm!important}b{display:block;font-size:12px}span{font-size:10px;color:#555}</style>' +
+    '<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"><\/script></head><body>' + cards +
+    "<script>var L=" + JSON.stringify(HAUL_LINKS.map(x => x.url)) + ";window.onload=function(){L.forEach(function(u,i){new QRCode(document.getElementById('q'+i),{text:u,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});});setTimeout(function(){window.print();},600);};<\/script></body></html>");
+  w.document.close();
+}
+async function loadServerTrips(month) {
+  const m = month || $("fMonth").value || ymd(Date.now() + 5 * 3600000).slice(0, 7);
+  banner("infoBanner", "Загрузка рейсов Hexagon из Опербазы за " + m + "…");
+  let j;
+  try { const r = await fetch(CFG.SHEET_URL + "?action=getHaulTrips&month=" + encodeURIComponent(m), { cache: "no-store" }); j = await r.json(); }
+  catch (e) { banner("errBanner", "Рейсы из Опербазы не загружены: нет связи с сервером."); return false; }
+  if (!j || !j.ok) { banner("errBanner", "Рейсы из Опербазы не загружены: " + ((j && (j.message || j.error)) || "ошибка сервера")); return false; }
+  haulSrvLine(j.lastUpload);
+  if (!j.rows.length) { banner("infoBanner", "В Опербазе нет рейсов Hexagon за " + m + "."); return false; }
+  const res = ingestTrips(parseHexRows([j.header].concat(j.rows)), "Опербаза (Hexagon по расписанию), " + m);
+  if (!store(CFG.FACT_KEY, FACT)) banner("warnBanner", "Рейсы загружены, но не сохранены в браузере: после перезагрузки их придётся загрузить снова.");
+  refreshMonths(); if (PLANS[m]) $("fMonth").value = m;
+  cutToData(true); updateSourceStates(); rebuildTimeline(); render();
+  banner("infoBanner", res.msg);
+  return true;
+}
+function haulSrvLine(u) {
+  if (!u || !u.at) return;
+  const el = $("haulSrvState"); if (!el || el.textContent) return;
+  el.innerHTML = "Последняя передача рейсов с компьютера карьера: <b>" + new Date(u.at).toLocaleString("ru-RU") + "</b>, рейсов " + fmtN(u.rows) + (u.days && u.days.length ? " (сутки " + u.days.map(fmtD).join(", ") + ")" : "") + ".";
+}
+async function haulAuto() {
+  // Запуск по расписанию: рейсы за месяц последних присланных суток -> чек-листы -> отправка итогов.
+  let st = null;
+  try { const r = await fetch(CFG.SHEET_URL + "?action=haulStatus", { cache: "no-store" }); st = await r.json(); } catch (e) {}
+  if (st && st.ok === false && st.needLogin) { banner("errBanner", "Автоотправка: нужен вход по PIN (срок входа истёк). Войдите, итоги отправятся сами."); return; }
+  const days = (st && st.lastUpload && st.lastUpload.days) || [];
+  const m = days.length ? days[days.length - 1].slice(0, 7) : ymd(Date.now() + 5 * 3600000).slice(0, 7);
+  if (!PLANS[m]) { banner("errBanner", "Автоотправка: в этом браузере нет плана на " + m + ". Загрузите книгу KPI, потом итоги будут уходить сами."); return; }
+  $("fMonth").value = m;
+  if (!(await loadServerTrips(m))) return;
+  await Promise.all([loadChecklists(true), loadStatusLog(true), loadAssignments(true)]);
+  cutToData(true); render();
+  await haulPublish(true);
 }
 </script>
 </body>
