@@ -48,34 +48,34 @@
     return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." + String(d.getFullYear()).slice(2);
   }
 
-  function chartSvg(items) {
-    const W = 600, H = 220, L = 30, R = 16, T = 16, B = 30;
+  // Столбики: группа на каждую оценку (последние 8), в группе три раздела, над столбиком балл
+  function chartSvg(all) {
+    const items = all.slice(-8);
     const n = items.length;
-    const x = i => n === 1 ? (L + W - R) / 2 : L + 14 + i * ((W - L - R - 28) / (n - 1));
-    const y = v => T + (5 - v) * ((H - T - B) / 4);
-    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-width:${W}px" role="img" aria-label="Динамика оценок по разделам">`;
+    const W = 600, H = 170, L = 24, R = 8, T = 18, B = 26;
+    const gw = (W - L - R) / n;
+    const bw = Math.min(34, (gw - 16) / 3);
+    const y = v => T + (5 - v) * ((H - T - B) / 5);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-width:${W}px" role="img" aria-label="Оценки по разделам">`;
     for (let v = 1; v <= 5; v++) {
-      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#E4E0D6" stroke-width="1"/>`;
-      s += `<text x="${L - 8}" y="${y(v) + 4}" font-size="11" fill="#7A7568" text-anchor="end">${v}</text>`;
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#EEEBE4" stroke-width="1"/>`;
+      s += `<text x="${L - 6}" y="${y(v) + 4}" font-size="10" fill="#9A958A" text-anchor="end">${v}</text>`;
     }
-    const step = Math.max(1, Math.ceil(n / 8));
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#CFCAC0" stroke-width="1"/>`;
     items.forEach((e, i) => {
-      if (i % step !== 0 && i !== n - 1) return;
-      s += `<text x="${x(i)}" y="${H - B + 18}" font-size="11" fill="#7A7568" text-anchor="middle">${shortDate(e.date)}</text>`;
-    });
-    // Совпадающие баллы разделов не должны прятать друг друга: первая линия самая толстая,
-    // следующие тоньше и рисуются поверх — при совпадении видны «кольцами»
-    const lw = [6, 4, 2.2], rad = [7.5, 5.5, 3.8];
-    KEYS.forEach((k, bi) => {
-      const pts = items.map((e, i) => ({ i, v: num(e[k]), e })).filter(p => p.v !== null);
-      if (!pts.length) return;
-      if (pts.length > 1) {
-        s += `<polyline fill="none" stroke="${COLORS[bi]}" stroke-width="${lw[bi]}" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => x(p.i) + "," + y(p.v)).join(" ")}"/>`;
-      }
-      pts.forEach(p => {
-        const tip = `${NAMES[bi]}: ${fmt(p.v)} — ${p.e.date}${p.e.equipmentModel ? ", " + p.e.equipmentModel : ""}${p.e.workType ? ", " + p.e.workType : ""}`;
-        s += `<circle cx="${x(p.i)}" cy="${y(p.v)}" r="${rad[bi]}" fill="${COLORS[bi]}" stroke="#fff" stroke-width="1.2"><title>${esc(tip)}</title></circle>`;
+      const gx = L + i * gw + (gw - 3 * bw - 8) / 2;
+      KEYS.forEach((k, bi) => {
+        const v = num(e[k]);
+        const x = gx + bi * (bw + 4);
+        if (v === null) {
+          s += `<text x="${x + bw / 2}" y="${y(0) - 4}" font-size="10" fill="#9A958A" text-anchor="middle">н/д</text>`;
+          return;
+        }
+        const tip = `${NAMES[bi]}: ${fmt(v)} — ${e.date}${e.equipmentModel ? ", " + e.equipmentModel : ""}${e.workType ? ", " + e.workType : ""}`;
+        s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="2" fill="${COLORS[bi]}"><title>${esc(tip)}</title></rect>`;
+        s += `<text x="${x + bw / 2}" y="${y(v) - 4}" font-size="${n > 5 ? 9 : 11}" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
       });
+      s += `<text x="${L + i * gw + gw / 2}" y="${H - 8}" font-size="11" fill="#7A7568" text-anchor="middle">${shortDate(e.date)}</text>`;
     });
     return s + `</svg>`;
   }
@@ -87,26 +87,26 @@
     if (items.length < 2) return "";
     const last = items[items.length - 1], prev = items[items.length - 2];
     const legend = NAMES.map((nm, i) =>
-      `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;white-space:nowrap"><span style="width:10px;height:10px;border-radius:50%;background:${COLORS[i]};display:inline-block"></span>${nm}</span>`).join("");
+      `<span style="display:inline-flex;align-items:center;gap:5px;margin-left:10px;white-space:nowrap"><span style="width:10px;height:10px;border-radius:2px;background:${COLORS[i]};display:inline-block"></span>${nm}</span>`).join("");
     const deltas = KEYS.map((k, i) => {
-      const a = num(prev[k]), b = num(last[k]);
-      if (a === null || b === null) return "";
-      const d = Math.round((b - a) * 100) / 100;
-      const color = d > 0 ? "var(--green,#2FA875)" : d < 0 ? "var(--red,#E5484D)" : "var(--gray,#7A7568)";
-      const sign = d > 0 ? "+" : "";
-      return `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border,#E4E0D6)">
-        <span>${NAMES[i]}</span>
-        <span>${fmt(a)} → <b>${fmt(b)}</b> <span style="color:${color};font-weight:700">${d === 0 ? "без изменений" : sign + fmt(d)}</span></span></div>`;
-    }).join("");
+      const pa = num(prev[k]), pb = num(last[k]);
+      if (pa === null && pb === null) return "";
+      if (pa === null || pb === null) return `${NAMES[i]} ${fmt(pa)} → ${fmt(pb)}`;
+      const d = Math.round((pb - pa) * 100) / 100;
+      if (d === 0) return `${NAMES[i]} <b>${fmt(pb)}</b> <span style="color:var(--gray,#7A7568)">без изменений</span>`;
+      const color = d > 0 ? "var(--green,#2FA875)" : "var(--red,#E5484D)";
+      return `${NAMES[i]} ${fmt(pa)} → <b>${fmt(pb)}</b> <b style="color:${color}">${d > 0 ? "+" : ""}${fmt(d)}</b>`;
+    }).filter(Boolean).join(" · ");
     return `
-      <div style="border:1px solid var(--border,#E4E0D6);border-radius:12px;padding:12px;margin-bottom:12px;background:#fff">
-        <div style="font-size:13px;font-weight:800;color:var(--navy,#1C1B19);margin-bottom:2px">Динамика оценок</div>
-        <div style="font-size:11px;color:var(--gray,#7A7568);margin-bottom:8px">Оценок: ${items.length}, с ${esc(items[0].date)} по ${esc(last.date)}. Баллы разделов по шкале 1–5.</div>
-        <div style="font-size:11px;color:var(--navy,#1C1B19);margin-bottom:6px">${legend}</div>
+      <div style="border:1px solid var(--border,#E4E0D6);border-radius:12px;padding:10px 12px;margin-bottom:12px;background:#fff">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <div style="font-size:13px;font-weight:800;color:var(--navy,#1C1B19)">Динамика оценок</div>
+          <div style="font-size:11px;color:var(--navy,#1C1B19)">${legend}</div>
+        </div>
         ${chartSvg(items)}
-        <div style="font-size:12px;font-weight:700;color:var(--navy,#1C1B19);margin:10px 0 4px">Последняя оценка против предыдущей (${esc(prev.date)} → ${esc(last.date)})</div>
-        <div style="font-size:12px;color:var(--navy,#1C1B19)">${deltas}</div>
-        <div id="${prefix}_evalDynCompare" data-prev="${esc(prev.evalId)}" data-last="${esc(last.evalId)}" style="font-size:12px;color:var(--gray,#7A7568);margin-top:8px">Загружаю сравнение по пунктам...</div>
+        ${items.length > 8 ? `<div style="font-size:11px;color:var(--gray,#7A7568)">Показаны последние 8 из ${items.length} оценок.</div>` : ""}
+        <div style="font-size:12px;color:var(--navy,#1C1B19);margin-top:6px;line-height:1.5"><span style="color:var(--gray,#7A7568)">${esc(prev.date)} → ${esc(last.date)}:</span> ${deltas}</div>
+        <div id="${prefix}_evalDynCompare" data-prev="${esc(prev.evalId)}" data-last="${esc(last.evalId)}" style="font-size:12px;color:var(--gray,#7A7568);margin-top:4px;line-height:1.5">Загружаю сравнение по пунктам...</div>
       </div>`;
   }
 
@@ -155,9 +155,9 @@
       if (va === null || vb === null) { other.push(row); return; }
       if (vb > va) up.push(row); else if (vb < va) down.push(row); else same++;
     });
-    const line = r => `<div style="padding:2px 0">${esc(r.itemNum)} ${esc(r.text)}: ${esc(r.a)} → <b>${esc(r.b)}</b></div>`;
+    const part = r => `${esc(r.itemNum)} ${esc(r.text)} ${esc(r.a)} → ${esc(r.b)}`;
     const group = (title, color, rows) => rows.length
-      ? `<div style="margin-top:6px"><div style="font-weight:700;color:${color}">${title} (${rows.length})</div>${rows.sort(sortNum).map(line).join("")}</div>` : "";
+      ? `<div><b style="color:${color}">${title}:</b> ${rows.sort(sortNum).map(part).join("; ")}</div>` : "";
     if (!up.length && !down.length && !other.length && !same) {
       el.textContent = "Пункты двух последних оценок не совпадают (разные критерии), сравнить по пунктам нельзя.";
       return;
@@ -166,8 +166,9 @@
     el.innerHTML =
       group("Выросло", "var(--green,#2FA875)", up) +
       group("Снизилось", "var(--red,#E5484D)", down) +
+      (!down.length ? `<div><b style="color:var(--gray,#7A7568)">Снизилось:</b> нет</div>` : "") +
       group("Оценено только в одной из двух", "var(--gray,#7A7568)", other) +
-      `<div style="margin-top:6px;color:var(--gray,#7A7568)">Без изменений: ${same} ${plural(same)}.</div>`;
+      `<div style="color:var(--gray,#7A7568)">Без изменений: ${same} ${plural(same)}.</div>`;
   }
   function plural(n) {
     const m10 = n % 10, m100 = n % 100;
