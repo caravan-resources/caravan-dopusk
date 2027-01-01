@@ -199,7 +199,7 @@ table.mini td { padding:6px 8px; border-bottom:1px solid var(--border); }
       <div class="tab" data-t="exc" onclick="setTab('exc')">KPI машинистов</div>
       <div class="tab" data-t="drill" onclick="setTab('drill')">KPI буровиков</div>
       <div class="tab" data-t="eq" onclick="setTab('eq')">По технике</div>
-      <div class="tab" data-t="aux" onclick="setTab('aux')">Хоз. работы (WL_510)</div>
+      <div class="tab" data-t="aux" id="tabAux" style="display:none" onclick="setTab('aux')">Хоз. работы</div>
       <div class="tab" data-t="dt" onclick="setTab('dt')">Простои: статусы Hexagon</div>
       <div class="tab" data-t="ch" onclick="setTab('ch')">Диаграмма смен</div>
       <div class="tab" data-t="ctl" onclick="setTab('ctl')">Контроль данных</div>
@@ -844,8 +844,12 @@ function applyTruckPlan(rows, tp) {
 }
 // ==CALC-END==
 
-// Техника на хозяйственных работах: объёмы показываются на отдельной вкладке, в план и KPI машинистов не входят
-const AUX_EQ = { WL_510: "хозяйственные работы" };
+// Техника на хозяйственных работах: объёмы показываются на отдельной вкладке, в план и KPI машинистов не входят.
+// Сейчас таких нет: погрузчик WL_510 с 01.01.2027 считается погрузочной техникой наравне с экскаваторами.
+// Пример записи: { WL_510: "хозяйственные работы" } — вкладка «Хоз. работы» появится сама.
+const AUX_EQ = {};
+// Погрузочная техника: экскаваторы (EX…) и фронтальные погрузчики (WL…). Тип нужен только для подписи в таблицах.
+function loadKind(eq) { return /^WL/i.test(String(eq || "")) ? "Погрузчик" : "Экскаватор"; }
 const CFG = { PIN: null, PLAN_KEY: "dispMass.plans.v1", FACT_KEY: "dispMass.fact.v1", STAT_KEY: "dispMass.stat.v1", AUTO_PLAN: "kpi-plan-2026-10.json",
   SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec", CHK_KEY: "dispMass.chk.v1", SA_KEY: "dispMass.sa.v1", SL_KEY: "dispMass.stl.v1", ROS_KEY: "dispMass.ros.v1", CHK_MAX_DAYS: 100 };
 let CHK = { recs: [], ok: false, at: null, err: "" }; // recs: [{id,e,n,d}]
@@ -1681,7 +1685,7 @@ function renderHaul(kind) {
   const rows = haulRows(kind), T = RES[kind].tot, hs = T.hasStat, adj = $("fAdj").value === "1";
   const avg = (t, n) => n > 0 ? (t / n).toFixed(1).replace(".", ",") : "";
   const ex = hs ? 3 : 0; // число добавочных колонок
-  let h = '<table class="kpi"><thead><tr><th>Фамилия, имя, отчество</th><th>' + (kind === "drivers" ? "Самосвал" : "Экскаватор") + '</th><th class="num">Смен</th><th class="num">Рейсов</th><th class="num">Масса, т</th><th class="num">Т за рейс</th>' +
+  let h = '<table class="kpi"><thead><tr><th>Фамилия, имя, отчество</th><th>' + (kind === "drivers" ? "Самосвал" : "Экскаватор / погрузчик") + '</th><th class="num">Смен</th><th class="num">Рейсов</th><th class="num">Масса, т</th><th class="num">Т за рейс</th>' +
     (hs ? '<th class="num">Ремонт техники, ч</th><th class="num">Ожидание, ч</th><th class="num">Снято из плана, т</th>' : "") +
     '<th class="num">План месяца' + (hs && adj ? " с поправкой" : "") + ', т</th><th class="num">Осталось до плана, т</th><th class="num">Смен осталось</th><th class="num">Нужно за смену, т</th></tr></thead><tbody>';
   const blank = n => new Array(n + 1).join("<td></td>");
@@ -1834,7 +1838,7 @@ function shiftAnalytics(dates, D) {
 function renderDowntime() {
   if (!Object.keys(STAT.shifts).length) return '<div class="empty">Статусы техники не загружены. Загрузите книгу выгрузки Hexagon с листом «Статуса».</div>';
   const m = $("fMonth").value, q = $("fSearch").value.trim().toLowerCase();
-  const fact = {}, kindOf = {}; RES.drivers.equip.forEach(e => { fact[e.eq] = (fact[e.eq] || 0) + e.fact; kindOf[e.eq] = "Самосвал"; }); RES.exc.equip.forEach(e => { fact[e.eq] = (fact[e.eq] || 0) + e.fact; kindOf[e.eq] = "Экскаватор"; });
+  const fact = {}, kindOf = {}; RES.drivers.equip.forEach(e => { fact[e.eq] = (fact[e.eq] || 0) + e.fact; kindOf[e.eq] = "Самосвал"; }); RES.exc.equip.forEach(e => { fact[e.eq] = (fact[e.eq] || 0) + e.fact; kindOf[e.eq] = loadKind(e.eq); });
   const sum = statSummary(m, cutOrd(), kindOf);
   const rows = Object.keys(sum.eqs).filter(eq => !q || eq.toLowerCase().indexOf(q) >= 0).map(eq => { const a = sum.eqs[eq], tot = a[0] + a[1] + a[2] + a[3];
     return { eq, kind: kindOf[eq], type: STAT.types[eq] || "", tot, rd: a[0], dl: a[1], sb: a[2], dn: a[3], avail: tot ? (tot - a[3]) / tot * 100 : null, tons: fact[eq] || 0, tph: a[0] > 0 && fact[eq] ? fact[eq] / a[0] : null }; });
@@ -1848,7 +1852,7 @@ function renderDowntime() {
   const rs = Object.values(sum.reasons).sort((a, b) => b.h - a.h).slice(0, 20);
   h += '<h3 style="font-size:14px;margin-top:18px">Причины ремонта и ожидания (первые 20 по часам)</h3>' + (rs.length ? '<table class="mini"><thead><tr><th>Причина</th><th class="num">Часов</th><th class="num">Единиц техники</th><th>Больше всего</th></tr></thead><tbody>' +
     rs.map(o => { const top = Object.keys(o.eqs).sort((a, b) => o.eqs[b] - o.eqs[a]).slice(0, 3).map(e => e + " (" + fmtN(o.eqs[e]) + " ч)").join(", "); return "<tr><td>" + esc(o.rs) + '</td><td class="num">' + fmtN(o.h) + '</td><td class="num">' + Object.keys(o.eqs).length + "</td><td>" + esc(top) + "</td></tr>"; }).join("") + "</tbody></table>" : '<div class="sub">Нет.</div>');
-  h += '<div class="sub" style="margin-top:10px">Готовность = доля времени вне ремонта (Down). «Т за час в работе» = масса / часы в статусе Ready. В таблице только самосвалы и экскаваторы, участвующие в плане или в рейсах. Состояние «в ремонте / в ожидании» дано на конец данных статусов. Это простой по статусам Hexagon (часы). Он не складывается с простоем по плану (смены без рейсов, вкладка «Контроль данных»): оба показателя описывают одно и то же время разными способами, поэтому их нельзя суммировать.</div></div>';
+  h += '<div class="sub" style="margin-top:10px">Готовность = доля времени вне ремонта (Down). «Т за час в работе» = масса / часы в статусе Ready. В таблице только самосвалы, экскаваторы и погрузчики, участвующие в плане или в рейсах. Состояние «в ремонте / в ожидании» дано на конец данных статусов. Это простой по статусам Hexagon (часы). Он не складывается с простоем по плану (смены без рейсов, вкладка «Контроль данных»): оба показателя описывают одно и то же время разными способами, поэтому их нельзя суммировать.</div></div>';
   return h;
 }
 
@@ -1870,6 +1874,7 @@ function renderAux() {
   return h + "</tbody></table>";
 }
 function renderTable() {
+  const ta = $("tabAux"); if (ta) ta.style.display = Object.keys(AUX_EQ).length ? "" : "none";
   if (TAB === "drill") { renderDrill(); return; }
   const host = $("tableHost"); if (!RES) return;
   if (TAB === "haulD" || TAB === "haulE") { host.innerHTML = renderHaul(TAB === "haulD" ? "drivers" : "exc"); return; }
@@ -1878,7 +1883,7 @@ function renderTable() {
   if (TAB === "ch") { host.innerHTML = renderShiftChart() + drShiftCharts(); return; }
   if (TAB === "drivers" || TAB === "exc") {
     const rows = sortRows(workerRows(TAB), TAB);
-    const lab = TAB === "drivers" ? "Самосвалы" : "Экскаваторы";
+    const lab = TAB === "drivers" ? "Самосвалы" : "Экскаваторы, погрузчики";
     let h = '<table class="kpi"><thead><tr>' + th("ФИО", "fio", TAB) + th(lab, "eqsS", TAB) + th("Смен по плану", "shifts", TAB, 1) + th("План, т", "plan", TAB, 1) +
       th("Факт, т", "fact", TAB, 1) + th("Отклонение, т", "diff", TAB, 1) + th("Рейсов", "trips", TAB, 1) + th("Вручную, т", "manT", TAB, 1) + th("Факт / план", "pct", TAB) + (RES[TAB].tot.hasStat ? th("Ремонт техники, ч", "dnH", TAB, 1) + th("Снято из плана, т", "cut", TAB, 1) : "") +
       th("План месяца, т", "monthPlan", TAB, 1) + th("% месяца", "pctM", TAB, 1) + th("Осталось до плана, т", "rem", TAB, 1) + th("Смен осталось", "shiftsLeft", TAB, 1) + th("Нужно за смену, т", "need", TAB, 1) + "</tr></thead><tbody>";
@@ -1892,8 +1897,8 @@ function renderTable() {
     host.innerHTML = rows.length ? h : '<div class="empty">Нет данных по фильтру.</div>';
   } else if (TAB === "eq") {
     const q = $("fSearch").value.trim().toLowerCase();
-    const mk = (t, kind) => RES[kind].equip.filter(e => !q || e.eq.toLowerCase().indexOf(q) >= 0).map(e => Object.assign({ kind: t, pct: pct(e.fact, e.plan), diff: e.fact - e.plan }, e));
-    const rows = sortRows(mk("Самосвал", "drivers"), "eq").concat(sortRows(mk("Экскаватор", "exc"), "eq"));
+    const mk = (t, kind) => RES[kind].equip.filter(e => !q || e.eq.toLowerCase().indexOf(q) >= 0).map(e => Object.assign({ kind: typeof t === "function" ? t(e.eq) : t, pct: pct(e.fact, e.plan), diff: e.fact - e.plan }, e));
+    const rows = sortRows(mk("Самосвал", "drivers"), "eq").concat(sortRows(mk(loadKind, "exc"), "eq"));
     let h = '<table class="kpi"><thead><tr>' + th("Техника", "eq", "eq") + th("Тип", "kind", "eq") + th("План, т", "plan", "eq", 1) + th("Факт, т", "fact", "eq", 1) + th("Отклонение, т", "diff", "eq", 1) + th("Рейсов", "trips", "eq", 1) + th("Вручную, рейсов", "man", "eq", 1) + th("Факт / план", "pct", "eq") + "</tr></thead><tbody>";
     rows.forEach(e => { h += "<tr><td><b>" + esc(e.eq) + "</b></td><td>" + e.kind + '</td><td class="num">' + fmtT(e.plan) + '</td><td class="num">' + fmtT(e.fact) + '</td><td class="num">' + (e.diff >= 0 ? "+" : "") + fmtT(e.diff) + '</td><td class="num">' + fmtN(e.trips) + '</td><td class="num">' + (e.man ? fmtN(e.man) : "") + "</td><td>" + kpiBadge(e.pct) + "</td></tr>"; });
     host.innerHTML = rows.length ? h + "</tbody></table>" : '<div class="empty">Нет данных.</div>';
@@ -1907,20 +1912,20 @@ function renderTable() {
       ctlRow("Рейсов с подозрительной длительностью (меньше 0 или больше 120 мин)", R.anN, X.anN) + ctlRow("Масса таких рейсов, т", R.anT, X.anT) +
       ctlRow("Рейсов, где масса отличается от ожидаемой для машины и материала (Санни 65, Тонли 70, HT152 57 т; Mud — 48, 53, 43 т)", R.devN, X.devN) + ctlRow("Отклонение таких рейсов от ожидаемой массы, т", R.devT, X.devT) +
       (R.hasStat ? ctlRow("Снято из плана за ремонт техники (Down), т", R.cut, X.cut) + ctlRow("Строк плана (смена + техника) без статусов: поправка не применена", R.noStat, X.noStat) : "") + "</tbody></table>";
-    [["drivers", "Самосвалы без работника в плане"], ["exc", "Экскаваторы без работника в плане"]].forEach(([kd, title]) => {
+    [["drivers", "Самосвалы без работника в плане"], ["exc", "Экскаваторы и погрузчики без работника в плане"]].forEach(([kd, title]) => {
       const rows = sortRows(RES[kd].unassigned.map(u => Object.assign({}, u)), "ctl");
       h += "<h3 style=\"font-size:14px\">" + title + "</h3>";
       h += rows.length ? '<table class="mini"><thead><tr><th>Техника</th><th>Причина</th><th class="num">Рейсов</th><th class="num">Масса, т</th><th>Статус сейчас</th></tr></thead><tbody>' +
         rows.map(u => "<tr><td>" + esc(u.eq) + "</td><td>" + esc(u.why) + '</td><td class="num">' + fmtN(u.trips) + '</td><td class="num">' + fmtT(u.tons) + "</td><td>" + statusNowHtml(STL && statusAt(STL, u.eq, Math.floor((Date.now() + 5 * 3600000) / 60000))) + "</td></tr>").join("") + "</tbody></table>" : '<div class="sub" style="margin-bottom:14px">Нет.</div>';
     });
-    [["drivers", "Простой самосвалов по плану: смены без рейсов"], ["exc", "Простой экскаваторов по плану: смены без рейсов"]].forEach(([kd, title]) => {
+    [["drivers", "Простой самосвалов по плану: смены без рейсов"], ["exc", "Простой экскаваторов и погрузчиков по плану: смены без рейсов"]].forEach(([kd, title]) => {
       const rows = RES[kd].idle || [];
       h += '<h3 style="font-size:14px">' + title + "</h3>";
       h += rows.length ? '<table class="mini"><thead><tr><th>Техника</th><th class="num">Смен в плане</th><th class="num">Без рейсов</th><th class="num">Ремонт</th><th class="num">Резерв</th><th class="num">В работе, рейсов нет</th><th class="num">Статус не отмечен</th><th>Статус сейчас</th></tr></thead><tbody>' +
         rows.map(e => '<tr class="click" onclick="openIdle(\'' + kd + "','" + esc(e.eq) + '\')"><td><b>' + esc(e.eq) + '</b></td><td class="num">' + e.planShifts + '</td><td class="num">' + e.idle + '</td><td class="num">' + (e.rep || "") + '</td><td class="num">' + (e.res || "") + '</td><td class="num">' + (e.work || "") + '</td><td class="num">' + (e.none || "") + "</td><td>" + statusNowHtml(e.now) + "</td></tr>").join("") + "</tbody></table>" +
         '<div class="sub" style="margin-bottom:14px">' + (STL ? "Статус в смене определяется по журналу: «Ремонт» или «Резерв» в начале, конце или в течение смены." : "История статусов не загружена: причины простоя неизвестны.") + " Это простой по плану (смены без рейсов); он не суммируется с часами простоя по статусам Hexagon (вкладка «Простои: статусы Hexagon»). Нажмите на строку, чтобы увидеть смены и закреплённых по плану работников.</div>" : '<div class="sub" style="margin-bottom:14px">Нет.</div>';
     });
-    [["drivers", "самосвалов"], ["exc", "экскаваторов"]].forEach(([kd, t]) => {
+    [["drivers", "самосвалов"], ["exc", "экскаваторов и погрузчиков"]].forEach(([kd, t]) => {
       const nm = Object.keys(RES[kd].unmatched || {}).sort((a, b) => RES[kd].unmatched[b] - RES[kd].unmatched[a]);
       if (nm.length) h += '<h3 style="font-size:14px">Имена из чек-листов, которых нет в плане (' + t + ')</h3><div class="sub" style="margin-bottom:14px">' + nm.map(n => esc(n) + " — " + RES[kd].unmatched[n] + " рейс.").join("; ") + ". Рейсы записаны на имя из чек-листа; проверьте написание ФИО в плане.</div>";
     });
@@ -1982,8 +1987,8 @@ function tripDetailRows(kind) {
 function exportXlsx() {
   if (!RES) return; if (typeof XLSX === "undefined") { alert("Библиотека выгрузки не загрузилась (нет связи с cdnjs.cloudflare.com)."); return; }
   const wb = XLSX.utils.book_new(); const m = $("fMonth").value;
-  [["Рейсы по экскаваторам", "exc", ["Экскаватор", "ФИО машиниста экскаватора", "Самосвал (кого грузил)", "Водитель самосвала", "Машинист определён", "экскаватора"]],
-   ["Рейсы по самосвалам", "drivers", ["Самосвал", "ФИО водителя", "Экскаватор (кто грузил)", "Машинист экскаватора", "Водитель определён", "самосвала"]]].forEach(([nm, kd, L]) => {
+  [["Рейсы по экскаваторам", "exc", ["Экскаватор / погрузчик", "ФИО машиниста", "Самосвал (кого грузил)", "Водитель самосвала", "Машинист определён", "погрузочной техники"]],
+   ["Рейсы по самосвалам", "drivers", ["Самосвал", "ФИО водителя", "Экскаватор / погрузчик (кто грузил)", "Машинист погрузочной техники", "Водитель определён", "самосвала"]]].forEach(([nm, kd, L]) => {
     const T = tripDetailRows(kd), r1 = v => Math.round(v * 10) / 10, seen = {};
     const d = [["Дата", "Смена", L[0], L[1], L[2], L[3], "Рейсов", "Тонн", L[4], "Факт рейсов " + L[5] + " за смену", "Тонн " + L[5] + " за смену", "План " + L[5] + " на смену, т", "Факт/план " + L[5] + " за смену, %"]];
     T.rows.forEach(x => {
@@ -1998,7 +2003,7 @@ function exportXlsx() {
     ws["!autofilter"] = { ref: "A1:M" + d.length };
     XLSX.utils.book_append_sheet(wb, ws, nm);
   });
-  [["Вывозка водители", "drivers", "Самосвал"], ["Вывозка машинисты", "exc", "Экскаватор"]].forEach(([nm, kd, lab]) => {
+  [["Вывозка водители", "drivers", "Самосвал"], ["Вывозка машинисты", "exc", "Экскаватор / погрузчик"]].forEach(([nm, kd, lab]) => {
     const d = [["ФИО", lab, "Смен", "Рейсов", "Масса, т", "Ремонт техники, ч", "Ожидание, ч", "Снято из плана за ремонт, т", "План месяца, т", "Осталось до плана, т", "Смен осталось", "Нужно за смену, т"]];
     haulRows(kd).forEach(r => r.items.forEach((e, i) => d.push([r.fio, e.eq, e.shifts, Math.round(e.trips), Math.round(e.tons), +e.dn.toFixed(1), +e.sb.toFixed(1)].concat(i === 0 ? [Math.round(r.cut), Math.round(r.monthPlan), Math.round(Math.max(0, r.rem)), r.shiftsLeft, r.need === null ? null : Math.round(r.need)] : [null, null, null, null, null]))));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(d), nm);
@@ -2011,10 +2016,10 @@ function exportXlsx() {
   });
   const eqd = [["Техника", "Тип", "План, т", "Факт, т", "Рейсов", "Вручную, рейсов"]];
   RES.drivers.equip.forEach(e => eqd.push([e.eq, "Самосвал", Math.round(e.plan), Math.round(e.fact), e.trips, e.man]));
-  RES.exc.equip.forEach(e => eqd.push([e.eq, "Экскаватор", Math.round(e.plan), Math.round(e.fact), e.trips, e.man]));
+  RES.exc.equip.forEach(e => eqd.push([e.eq, loadKind(e.eq), Math.round(e.plan), Math.round(e.fact), e.trips, e.man]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(eqd), "Техника");
   if (Object.keys(STAT.shifts).length) {
-    const kindOf = {}; RES.drivers.equip.forEach(e => { kindOf[e.eq] = "Самосвал"; }); RES.exc.equip.forEach(e => { kindOf[e.eq] = "Экскаватор"; });
+    const kindOf = {}; RES.drivers.equip.forEach(e => { kindOf[e.eq] = "Самосвал"; }); RES.exc.equip.forEach(e => { kindOf[e.eq] = loadKind(e.eq); });
     const fact = {}; RES.drivers.equip.concat(RES.exc.equip).forEach(e => { fact[e.eq] = (fact[e.eq] || 0) + e.fact; });
     const sum = statSummary(m, cutOrd(), kindOf);
     const dd = [["Техника", "Тип", "Модель", "Часов", "В работе, ч", "Задержки, ч", "Ожидание, ч", "Ремонт, ч", "Готовность, %", "Масса, т"]];
@@ -2025,7 +2030,7 @@ function exportXlsx() {
   }
   const un = [["Тип", "Техника", "Причина", "Рейсов", "Масса, т"]];
   RES.drivers.unassigned.forEach(u => un.push(["Самосвал", u.eq, u.why, u.trips, Math.round(u.tons)]));
-  RES.exc.unassigned.forEach(u => un.push(["Экскаватор", u.eq, u.why, u.trips, Math.round(u.tons)]));
+  RES.exc.unassigned.forEach(u => un.push([loadKind(u.eq), u.eq, u.why, u.trips, Math.round(u.tons)]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(un), "Без работника");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Месяц", m], ["Срез до", $("fCutDate").value + " " + ($("fCutShift").value === SH_N ? "ночь" : "день")], ["Начало месяца", "19:00 последнего дня предыдущего месяца"], ["Фильтр: группа (вахта)", $("fVahta").value || "все"], ["Фильтр: смена", $("fShiftF").value ? ($("fShiftF").value === SH_N ? "ночь" : "день") : "обе"], ["Ремонт техники (Down)", $("fAdj").value === "1" ? "вычтен из плана смены" : "не вычитался"], ["Оператор рейса", $("fSrc").value === "chk" && TL ? "по чек-листам, запасной вариант — план" : "по плану"], ["Листы «Рейсы по экскаваторам» и «Рейсы по самосвалам»", "дата — производственные сутки: ночная смена, начатая в 19:00, относится к следующим суткам; поиск по ФИО и технике тоже применяется; итоги и план техники за смену — в первой строке каждой смены этой техники"]]), "Параметры");
   XLSX.writeFile(wb, "KPI_масса_" + m + ".xlsx");
