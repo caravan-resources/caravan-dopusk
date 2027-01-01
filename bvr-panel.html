@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
+<script src="panel-auth.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Панель БВР — Caravan Resources</title>
 <style>
@@ -93,7 +94,7 @@ tr.miss td { background:var(--redbg); }
 </div>
 
 <script>
-const CFG = { PIN: "2508", SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec", SEED_KEY: "bvr.seed.v1", TZ: "Asia/Almaty" };
+const CFG = { PIN: null, SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec", SEED_KEY: "bvr.seed.v1", TZ: "Asia/Almaty" };
 const TOOLS = { bit:"Коронка", hammer:"Пневмоударник", top_adapter:"Верхний адаптер", float_adapter:"Плавающий адаптер", rod:"Штанга" };
 const TOOL_KEYS = ["bit","hammer","top_adapter","float_adapter","rod"];
 // Колонки журнала: [название, индекс колонки модели, индекс колонки проходки] для каждого инструмента

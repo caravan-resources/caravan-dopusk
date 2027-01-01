@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
+<script src="panel-auth.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>KPI по перевезённой массе — панель диспетчера</title>
 <!-- SheetJS — чтение плана из книги KPI (.xlsx) и выгрузка таблиц в .xlsx -->
@@ -845,7 +846,7 @@ function applyTruckPlan(rows, tp) {
 
 // Техника на хозяйственных работах: объёмы показываются на отдельной вкладке, в план и KPI машинистов не входят
 const AUX_EQ = { WL_510: "хозяйственные работы" };
-const CFG = { PIN: "2508", PLAN_KEY: "dispMass.plans.v1", FACT_KEY: "dispMass.fact.v1", STAT_KEY: "dispMass.stat.v1", AUTO_PLAN: "kpi-plan-2026-10.json",
+const CFG = { PIN: null, PLAN_KEY: "dispMass.plans.v1", FACT_KEY: "dispMass.fact.v1", STAT_KEY: "dispMass.stat.v1", AUTO_PLAN: "kpi-plan-2026-10.json",
   SHEET_URL: "https://script.google.com/macros/s/AKfycbwhdMV20k8US2BXUz1Xk2XCXE9MEwpHpQaadTF9xEfzbU1--dHL-Zuj06K2qXW-rFtKGw/exec", CHK_KEY: "dispMass.chk.v1", SA_KEY: "dispMass.sa.v1", SL_KEY: "dispMass.stl.v1", ROS_KEY: "dispMass.ros.v1", CHK_MAX_DAYS: 100 };
 let CHK = { recs: [], ok: false, at: null, err: "" }; // recs: [{id,e,n,d}]
 let TL = null, MATCH = null, NAMES = [];
