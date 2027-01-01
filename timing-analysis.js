@@ -273,21 +273,49 @@
       (anyTwo ? `<div style="font-size:11px;color:var(--gray)">Светлый столбик — первый замер, насыщенный — последний.</div>` : "") +
       (common ? "" : `<div style="font-size:11px;color:var(--gray)">У показателей разные единицы, поэтому высота столбика сравнивается только внутри своего цвета. Точное значение — над столбиком.</div>`);
 
-    const summary = ms.map(m => {
-      const unit = m.unit ? " " + m.unit : "";
-      const fls = rows.map(r => r.v[ms.indexOf(m)]).filter(Boolean);
-      const pairs = fls.filter(fl => fl.count > 1);
+    // Резюме: короткий текст по отмеченным показателям из тех же цифр, что на диаграмме
+    const sn = p => shortName(p.name);
+    const nPairs = rows.filter(r => r.v.some(fl => fl && fl.count > 1)).length;
+    const lines = [`Выбрано операторов: ${rows.length}${nPairs ? `, с повторным замером: ${nPairs}` : ", повторных замеров нет — сравнение между операторами"}.`];
+    ms.forEach(m => {
+      const mi = ms.indexOf(m), unit = m.unit ? " " + m.unit : "";
+      const items = rows.map(r => ({ p: r.p, fl: r.v[mi] })).filter(it => it.fl);
+      if (!items.length) return;
+      const pairs = items.filter(it => it.fl.count > 1);
+      const good = d => m.better === "down" ? d < 0 : m.better === "up" ? d > 0 : false;
+      const bad = d => m.better === "down" ? d > 0 : m.better === "up" ? d < 0 : false;
+      let t = `<b>${esc(m.name)}.</b> `;
       if (pairs.length) {
-        const avgA = avg(pairs.map(fl => fl.a)), avgB = avg(pairs.map(fl => fl.b));
+        const avgA = avg(pairs.map(it => it.fl.a)), avgB = avg(pairs.map(it => it.fl.b));
         const d = round1(avgB - avgA);
-        return `<div><b>${esc(m.name)}:</b> с повторным замером ${pairs.length}, в среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b>${unit} <b style="color:${deltaColor(d, m.better)}">${d === 0 ? "без изменений" : fmtD(d)}</b></div>`;
+        t += `В среднем ${fmt(avgA)} → ${fmt(avgB)}${unit} (<span style="color:${deltaColor(d, m.better)};font-weight:700">${d === 0 ? "0" : fmtD(d)}</span>).`;
+        if (m.better) {
+          const g = pairs.filter(it => good(it.fl.b - it.fl.a)), w = pairs.filter(it => bad(it.fl.b - it.fl.a));
+          t += ` Улучшили ${g.length} из ${pairs.length}` + (w.length ? `, ухудшили ${w.length}: ${w.map(it => esc(sn(it.p))).join(", ")}` : "") + ".";
+          const best = g.slice().sort((a, b) => Math.abs(b.fl.b - b.fl.a) - Math.abs(a.fl.b - a.fl.a))[0];
+          if (best) t += ` Лучший прогресс — ${esc(sn(best.p))} (${fmtD(round1(best.fl.b - best.fl.a))}${unit}).`;
+        }
+      } else {
+        t += `Среднее ${fmt(avg(items.map(it => it.fl.b)))}${unit}.`;
       }
-      return `<div><b>${esc(m.name)}:</b> среднее по выбранным ${fmt(avg(fls.map(fl => fl.b)))}${unit}</div>`;
-    }).join("");
+      if (items.length > 1) {
+        const sorted = items.slice().sort((a, b) => a.fl.b - b.fl.b); // по возрастанию
+        const lo = sorted[0], hi = sorted[sorted.length - 1];
+        if (lo.fl.b !== hi.fl.b) {
+          if (m.better === "down") t += ` Лучший результат — ${esc(sn(lo.p))} (${fmt(lo.fl.b)}${unit}), худший — ${esc(sn(hi.p))} (${fmt(hi.fl.b)}${unit}).`;
+          else if (m.better === "up") t += ` Лучший результат — ${esc(sn(hi.p))} (${fmt(hi.fl.b)}${unit}), худший — ${esc(sn(lo.p))} (${fmt(lo.fl.b)}${unit}).`;
+          else t += ` Разброс от ${fmt(lo.fl.b)} (${esc(sn(lo.p))}) до ${fmt(hi.fl.b)} (${esc(sn(hi.p))}).`;
+        }
+      }
+      lines.push(t);
+    });
+    const summary = `<div style="margin-top:8px;padding:8px 10px;background:#F7F5F0;border-radius:8px">
+      <div style="font-size:12px;font-weight:800;color:var(--navy);margin-bottom:2px">Резюме</div>
+      ${lines.map(l => `<div>${l}</div>`).join("")}</div>`;
     const classes = Array.from(new Set(people.map(p => { const l = sessOf(p, cls); return l[l.length - 1].cls; })));
     const mix = classes.length > 1 ? `<div style="font-size:11px;color:${C_BAD};margin-top:6px">На диаграмме разные классы техники (${esc(classes.join(", "))}) — сравнение между ними нечестное.</div>` : "";
     card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` +
-      `<div style="font-size:12px;color:var(--navy);line-height:1.6;margin-top:4px">${summary}</div>` + mix;
+      `<div style="font-size:12px;color:var(--navy);line-height:1.6">${summary}</div>` + mix;
   }
 
   async function downloadPng() {
