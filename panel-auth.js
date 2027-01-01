@@ -70,6 +70,12 @@
     };
   }
 
+  // Панели, которые сами пускают без PIN в пределах вкладки (bvr-panel, dispatcher-mass),
+  // без действующего пропуска должны снова спросить PIN — иначе запросы уйдут без токена.
+  if (!token()) {
+    try { g.sessionStorage.removeItem("bvr.pin"); g.sessionStorage.removeItem("dispMassAuth"); } catch (e) {}
+  }
+
   g.PanelAuth = { token: token, login: login, logout: clear, addToUrl: addToUrl, has: function () { return !!token(); } };
 
   // Обёртки над функциями страницы — когда её скрипты уже выполнены.
