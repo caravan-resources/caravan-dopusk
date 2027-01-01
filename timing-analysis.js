@@ -1,0 +1,296 @@
+/* Анализ обучения — хронометраж погрузки.
+   Раздел «Хронометраж» во вкладке «Анализ обучения» (training.html).
+   Полный список всех, у кого есть замеры; галочкой оператор добавляется в диаграмму.
+   Замер = все самосвалы одного оператора за один день. По каждому выбранному:
+   первый и последний замер (если замеров два и больше) или один столбик.
+   Данные: getTimingRecordsList (уже есть на сервере), серверная часть не меняется. */
+(function () {
+  // better: "down" — лучше, когда меньше (время), "up" — когда больше
+  const METRICS = [
+    { key: "cycle", name: "Средний цикл ковша", unit: "с", better: "down" },
+    { key: "load", name: "Время погрузки самосвала", unit: "с", better: "down" },
+    { key: "buckets", name: "Ковшей на самосвал", unit: "", better: "" },
+    { key: "fill", name: "Наполнение ковша", unit: "%", better: "up" },
+    { key: "trucks", name: "Самосвалов в замере", unit: "", better: "" },
+  ];
+  const C_FIRST = "#A8A294", C_LAST = "#2FA875", C_GOOD = "#2FA875", C_BAD = "#E5484D", C_NEUTRAL = "#7A7568";
+  const S = { loaded: false, loading: false, sessions: [], people: [], selected: {}, root: null };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function num(v) {
+    if (v === "" || v === null || v === undefined || v === "-") return null;
+    const n = Number(String(v).replace(",", ".").replace("%", "").trim());
+    return isNaN(n) ? null : n;
+  }
+  function round1(n) { return Math.round(n * 10) / 10; }
+  function fmt(n) { return n === null || n === undefined ? "—" : String(round1(n)).replace(".", ","); }
+  function fmtD(n) { return (n > 0 ? "+" : "") + fmt(n); }
+  function ts(d) {
+    const m = String(d || "").match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+    return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0;
+  }
+  function shortName(full) {
+    const p = String(full || "").trim().split(/\s+/);
+    if (p.length < 2) return p[0] || "";
+    return p[0] + " " + p.slice(1, 3).map(x => x.charAt(0).toUpperCase() + ".").join("");
+  }
+  function isDrill(g) { return (String(g.equipmentType || "") + " " + String(g.position || "")).toLowerCase().indexOf("буров") >= 0; }
+  // Та же классификация, что в рейтинге по хронометражу на сервере (classifyExcavatorSize)
+  function sizeClass(g) {
+    if (isDrill(g)) return "Буровые установки";
+    const m = String(g.equipmentModel || "").toLowerCase();
+    if (m.indexOf("470") >= 0) return "Маленький (ZX470)";
+    if (m.indexOf("1200") >= 0 || m.indexOf("870") >= 0) return "Большой (EX1200/EX-870)";
+    return "Класс не определён";
+  }
+  function avg(arr) { const a = arr.filter(v => v !== null); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
+  function $(id) { return document.getElementById(id); }
+
+  function toSession(g) {
+    const r = g.records || [];
+    return {
+      empId: String(g.empId || "").trim(), empName: String(g.empName || "").trim(), position: g.position || "",
+      date: g.date, site: g.site || "", equipmentType: g.equipmentType || "", equipmentModel: g.equipmentModel || "",
+      cls: sizeClass(g),
+      cycle: avg(r.map(x => num(x.cycleTimeSec))),
+      load: avg(r.map(x => num(x.totalLoadTimeSec))),
+      buckets: avg(r.map(x => num(x.bucketCount))),
+      fill: avg(r.map(x => num(x.bucketFillPercent))),
+      trucks: r.length,
+    };
+  }
+  function key(s) { return s.empId ? "id:" + s.empId : "nm:" + s.empName.toLowerCase().replace(/\s+/g, " "); }
+  function buildPeople(sessions) {
+    const map = {};
+    sessions.forEach(s => { const k = key(s); (map[k] = map[k] || { key: k, list: [] }).list.push(s); });
+    return Object.values(map).map(p => {
+      p.list.sort((a, b) => ts(a.date) - ts(b.date));
+      const last = p.list[p.list.length - 1];
+      p.name = last.empName; p.position = last.position; p.site = last.site;
+      return p;
+    }).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  }
+  function sessOf(p, cls) { return cls && cls !== "all" ? p.list.filter(s => s.cls === cls) : p.list; }
+  function firstLast(p, cls, m) {
+    const l = sessOf(p, cls).filter(s => s[m] !== null && s[m] !== undefined);
+    if (!l.length) return null;
+    const f = l[0], la = l[l.length - 1];
+    return { first: f, last: la, a: f[m], b: la[m], count: l.length };
+  }
+  function deltaColor(d, better) {
+    if (!d || !better) return C_NEUTRAL;
+    return (better === "down" ? d < 0 : d > 0) ? C_GOOD : C_BAD;
+  }
+  function metric() { return METRICS.find(x => x.key === $("taMetric").value) || METRICS[0]; }
+
+  function layout() {
+    const classes = Array.from(new Set(S.sessions.map(s => s.cls)));
+    S.root.innerHTML = `
+      <div class="hint" style="margin-bottom:10px">Все, у кого есть хронометраж погрузки. Замер — все самосвалы оператора за один день, значения усреднены. В списке все замеры каждого по датам по выбранному показателю. Отметьте операторов, которых нужно показать на диаграмме: по каждому — первый и последний замер. Сравнивать честно внутри одного класса экскаватора, буровые установки считаются отдельно.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <input type="text" id="taSearch" placeholder="Найти по фамилии..." style="flex:1 1 200px;max-width:280px">
+        <select id="taSite" style="max-width:160px">
+          <option value="all">Оба участка</option><option value="Алмалы">Алмалы</option><option value="Ашыктас">Ашыктас</option>
+        </select>
+        <select id="taClass" style="max-width:240px">
+          <option value="all">Все классы техники</option>
+          ${classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
+        </select>
+        <select id="taOnly2" style="max-width:220px">
+          <option value="0">Все замеренные</option><option value="1">Только с 2 замерами и больше</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
+        <button type="button" class="btn-ghost" id="taAll" style="padding:6px 12px;font-size:12px">Отметить всех в списке</button>
+        <button type="button" class="btn-ghost" id="taNone" style="padding:6px 12px;font-size:12px">Снять все отметки</button>
+        <span id="taCount" style="font-size:12px;color:var(--gray)"></span>
+      </div>
+      <div id="taList" style="max-height:380px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:#fff"></div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0 8px">
+        <div style="font-size:14px;font-weight:800;color:var(--navy)">Сравнительная диаграмма</div>
+        <select id="taMetric" style="max-width:240px">
+          ${METRICS.map(m => `<option value="${m.key}">${m.name}${m.unit ? ", " + m.unit : ""}</option>`).join("")}
+        </select>
+        <button type="button" class="btn-ghost" id="taPng" style="padding:6px 12px;font-size:12px">Скачать картинку</button>
+        <button type="button" class="btn-ghost" id="taPrint" style="padding:6px 12px;font-size:12px">Печать</button>
+      </div>
+      <div id="taChartCard" style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:#fff"></div>`;
+    $("taSearch").addEventListener("input", renderList);
+    ["taSite", "taClass", "taOnly2", "taMetric"].forEach(id => $(id).addEventListener("change", () => { renderList(); renderChart(); }));
+    $("taAll").addEventListener("click", () => { visible().forEach(p => { S.selected[p.key] = true; }); renderList(); renderChart(); });
+    $("taNone").addEventListener("click", () => { S.selected = {}; renderList(); renderChart(); });
+    $("taPng").addEventListener("click", downloadPng);
+    $("taPrint").addEventListener("click", printChart);
+    $("taList").addEventListener("change", ev => {
+      const cb = ev.target;
+      if (!cb || !cb.dataset || !cb.dataset.k) return;
+      if (cb.checked) S.selected[cb.dataset.k] = true; else delete S.selected[cb.dataset.k];
+      renderChart(); updateCount();
+    });
+  }
+
+  function visible() {
+    const q = String($("taSearch").value || "").trim().toLowerCase();
+    const site = $("taSite").value, cls = $("taClass").value, only2 = $("taOnly2").value === "1";
+    return S.people.filter(p => {
+      if (q && p.name.toLowerCase().indexOf(q) < 0) return false;
+      if (site !== "all" && p.site !== site) return false;
+      const l = sessOf(p, cls);
+      if (!l.length) return false;
+      if (only2 && l.length < 2) return false;
+      return true;
+    });
+  }
+  function updateCount() {
+    $("taCount").textContent = `В списке: ${visible().length}. Выбрано для диаграммы: ${Object.keys(S.selected).length}.`;
+  }
+
+  function renderList() {
+    const cls = $("taClass").value, m = metric();
+    const rows = visible();
+    const th = s => `<th style="text-align:left;padding:7px 8px;font-size:11px;color:var(--gray);font-weight:700;border-bottom:1px solid var(--border);position:sticky;top:0;background:#fff">${s}</th>`;
+    const td = (s, st) => `<td style="padding:6px 8px;font-size:12px;border-bottom:1px solid var(--border);${st || ""}">${s}</td>`;
+    $("taList").innerHTML = rows.length ? `
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr>${th("")}${th("Оператор")}${th("Техника")}${th("Замеры по датам")}${th("Изменение")}</tr></thead>
+        <tbody>${rows.map(p => {
+          const fl = firstLast(p, cls, m.key);
+          const l = sessOf(p, cls);
+          const lastS = l[l.length - 1];
+          const dates = l.filter(x => x[m.key] !== null).map(x => `<span style="display:inline-block;white-space:nowrap;margin:1px 8px 1px 0" title="${esc(x.equipmentModel)}, самосвалов ${x.trucks}"><span style="color:var(--gray)">${esc(x.date)}</span> <b>${fmt(x[m.key])}</b></span>`).join("") || "—";
+          let delta = "";
+          if (fl && fl.count > 1) {
+            const d = round1(fl.b - fl.a);
+            delta = d === 0 ? `<span style="color:var(--gray)">0</span>` : `<b style="color:${deltaColor(d, m.better)}">${fmtD(d)}</b>`;
+          }
+          return `<tr>${td(`<input type="checkbox" data-k="${esc(p.key)}" ${S.selected[p.key] ? "checked" : ""}>`, "width:28px")}
+            ${td(`<b>${esc(p.name)}</b><div style="font-size:11px;color:var(--gray)">${esc(p.site)}</div>`)}
+            ${td(`${esc(lastS.equipmentModel)}<div style="font-size:11px;color:var(--gray)">${esc(lastS.cls)}</div>`)}
+            ${td(dates)}${td(delta, "text-align:center")}</tr>`;
+        }).join("")}</tbody></table>` : `<div style="padding:14px;font-size:12px;color:var(--gray)">Никого не найдено.</div>`;
+    updateCount();
+  }
+
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    const steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const s of steps) { if (s * p >= v) return s * p; }
+    return 10 * p;
+  }
+
+  function renderChart() {
+    const card = $("taChartCard");
+    const cls = $("taClass").value, site = $("taSite").value, m = metric();
+    const data = S.people.filter(p => S.selected[p.key]).map(p => ({ p, fl: firstLast(p, cls, m.key) })).filter(x => x.fl);
+    const sub = [m.name + (m.unit ? ", " + m.unit : ""), site === "all" ? "Алмалы и Ашыктас" : site, cls === "all" ? "все классы техники" : cls].join(" · ");
+    const note = m.better === "down" ? " Чем меньше, тем лучше." : m.better === "up" ? " Чем больше, тем лучше." : "";
+    const head = `<div style="font-size:14px;font-weight:800;color:var(--navy)">Хронометраж погрузки: первый и последний замер</div>
+      <div style="font-size:11px;color:var(--gray);margin-bottom:6px">${esc(sub)}.${note}</div>`;
+    if (!data.length) {
+      card.innerHTML = head + `<div style="padding:18px 0;font-size:12px;color:var(--gray)">Отметьте операторов в списке выше — они появятся здесь.</div>`;
+      return;
+    }
+    const n = data.length;
+    const L = 34, R = 8, T = 30, B = 44;
+    const W = Math.max(560, L + R + n * (n > 12 ? 64 : 84)), H = 250;
+    const gw = (W - L - R) / n;
+    const bw = Math.min(30, (gw - 18) / 2);
+    const top = niceMax(Math.max(...data.map(x => Math.max(x.fl.a, x.fl.b))) * 1.1);
+    const y = v => T + (1 - v / top) * (H - T - B);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="${W > 900 ? W : "100%"}" style="display:block;${W > 900 ? "" : "max-width:" + W + "px"}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Хронометраж погрузки">`;
+    for (let i = 1; i <= 4; i++) {
+      const v = top * i / 4;
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#EEEBE4"/>`;
+      s += `<text x="${L - 6}" y="${y(v) + 4}" font-size="10" fill="#9A958A" text-anchor="end">${fmt(v)}</text>`;
+    }
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#CFCAC0"/>`;
+    data.forEach(({ p, fl }, i) => {
+      const cx = L + i * gw + gw / 2;
+      const two = fl.count > 1;
+      const bars = two ? [[fl.a, C_FIRST, fl.first], [fl.b, C_LAST, fl.last]] : [[fl.b, C_LAST, fl.last]];
+      const x0 = cx - (bars.length * bw + (bars.length - 1) * 3) / 2;
+      bars.forEach(([v, col, se], j) => {
+        const x = x0 + j * (bw + 3);
+        s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${y(0) - y(v)}" rx="2" fill="${col}"><title>${esc(p.name)}: ${fmt(v)}${m.unit ? " " + m.unit : ""} — ${esc(se.date)}, ${esc(se.equipmentModel)}, самосвалов ${se.trucks}</title></rect>`;
+        s += `<text x="${x + bw / 2}" y="${y(v) - 4}" font-size="10.5" font-weight="700" fill="#1C1B19" text-anchor="middle">${fmt(v)}</text>`;
+      });
+      if (two) {
+        const d = round1(fl.b - fl.a);
+        s += `<text x="${cx}" y="${T - 14}" font-size="11" font-weight="700" fill="${deltaColor(d, m.better)}" text-anchor="middle">${d === 0 ? "0" : fmtD(d)}</text>`;
+      }
+      const nm = shortName(p.name).split(" ");
+      s += `<text x="${cx}" y="${H - B + 16}" font-size="11" fill="#1C1B19" text-anchor="middle">${esc(nm[0] || "")}</text>`;
+      s += `<text x="${cx}" y="${H - B + 30}" font-size="10.5" fill="#7A7568" text-anchor="middle">${esc(nm.slice(1).join(" "))}${two ? "" : " (1 зам.)"}</text>`;
+    });
+    s += `</svg>`;
+
+    const pairs = data.filter(x => x.fl.count > 1);
+    let summary = "";
+    if (pairs.length) {
+      const avgA = avg(pairs.map(x => x.fl.a)), avgB = avg(pairs.map(x => x.fl.b));
+      const d = round1(avgB - avgA);
+      const better = pairs.filter(x => m.better === "down" ? x.fl.b < x.fl.a : m.better === "up" ? x.fl.b > x.fl.a : false).length;
+      const worse = m.better ? pairs.filter(x => m.better === "down" ? x.fl.b > x.fl.a : x.fl.b < x.fl.a).length : 0;
+      summary = `<div style="font-size:12px;color:var(--navy);margin-top:6px;line-height:1.5">
+        С повторным замером: ${pairs.length}. В среднем ${fmt(avgA)} → <b>${fmt(avgB)}</b>${m.unit ? " " + m.unit : ""}
+        <b style="color:${deltaColor(d, m.better)}">${d === 0 ? "без изменений" : fmtD(d)}</b>.
+        ${m.better ? `Улучшили: ${better}, без изменений: ${pairs.length - better - worse}, ухудшили: ${worse}.` : ""}</div>`;
+    } else {
+      const a = avg(data.map(x => x.fl.b));
+      summary = `<div style="font-size:12px;color:var(--navy);margin-top:6px">Среднее по выбранным: <b>${fmt(a)}${m.unit ? " " + m.unit : ""}</b>. Повторных замеров у выбранных пока нет.</div>`;
+    }
+    const legend = pairs.length ? `<div style="display:flex;gap:14px;font-size:11px;color:var(--navy);margin-bottom:4px">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${C_FIRST};display:inline-block"></span>Первый замер</span>
+      <span style="display:inline-flex;align-items:center;gap:5px"><span style="width:10px;height:10px;border-radius:2px;background:${C_LAST};display:inline-block"></span>Последний замер</span></div>` : "";
+    const classesInChart = Array.from(new Set(data.map(x => x.fl.last.cls)));
+    const mix = classesInChart.length > 1 ? `<div style="font-size:11px;color:${C_BAD};margin-top:2px">На диаграмме разные классы техники (${esc(classesInChart.join(", "))}) — сравнение между ними нечестное.</div>` : "";
+    card.innerHTML = head + legend + `<div style="overflow-x:auto">${s}</div>` + summary + mix;
+  }
+
+  async function downloadPng() {
+    if (typeof html2canvas !== "function") { alert("Не загрузилась библиотека для картинки — обновите страницу."); return; }
+    try {
+      const canvas = await html2canvas($("taChartCard"), { backgroundColor: "#ffffff", scale: 2 });
+      const a = document.createElement("a"), d = new Date();
+      a.download = `Хронометраж ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}.png`;
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    } catch (e) { alert("Не удалось сделать картинку: " + e.message); }
+  }
+  function printChart() {
+    const w = window.open("", "_blank");
+    if (!w) { alert("Браузер не дал открыть окно печати — разрешите всплывающие окна."); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Хронометраж погрузки</title>
+      <style>body{font-family:Arial,sans-serif;margin:16mm;color:#1C1B19} :root{--navy:#1C1B19;--gray:#7A7568;--border:#E4E0D6}</style></head>
+      <body>${$("taChartCard").innerHTML}</body></html>`);
+    w.document.close(); w.focus();
+    setTimeout(() => w.print(), 300);
+  }
+
+  async function open(rootId, fetchList) {
+    S.root = $(rootId);
+    if (!S.root || S.loading || S.loaded) return;
+    S.loading = true;
+    S.root.innerHTML = `<div class="empty"><div class="empty-icon">⏳</div>Загружаю хронометраж...</div>`;
+    try {
+      const val = await fetchList();
+      const groups = (val && val.ok && Array.isArray(val.groups)) ? val.groups : [];
+      S.sessions = groups.map(toSession);
+      S.people = buildPeople(S.sessions);
+      S.loaded = true;
+      layout(); renderList(); renderChart();
+    } catch (e) {
+      S.root.innerHTML = `<div class="empty">Не удалось загрузить хронометраж: ${esc(e.message)}. <button type="button" class="btn-ghost" id="taRetry">Повторить</button></div>`;
+      const b = $("taRetry"); if (b) b.addEventListener("click", () => open(rootId, fetchList));
+    } finally { S.loading = false; }
+  }
+  function reset() { S.loaded = false; }
+  function select(keys) { (keys || []).forEach(k => { S.selected[k] = true; }); if (S.loaded) { renderList(); renderChart(); } }
+
+  window.TimingAnalysis = { open, reset, select };
+})();

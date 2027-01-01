@@ -72,7 +72,7 @@
   function layout() {
     const types = Array.from(new Set(S.evals.map(e => e.equipmentType).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ru"));
     S.root.innerHTML = `
-      <div class="hint" style="margin-bottom:10px">Все, кто прошёл оценку работы. Отметьте галочкой сотрудников, которых нужно показать на диаграмме: по каждому — первая и последняя оценка и изменение между ними.</div>
+      <div class="hint" style="margin-bottom:10px">Все, кто прошёл оценку работы. Отметьте галочкой сотрудников, которых нужно показать на диаграмме: в списке все оценки каждого по датам, на диаграмме — первая и последняя оценка и изменение между ними.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <input type="text" id="eaSearch" placeholder="Найти по фамилии..." style="flex:1 1 200px;max-width:280px">
         <select id="eaSite" style="max-width:160px">
@@ -142,22 +142,19 @@
     const td = (s, st) => `<td style="padding:6px 8px;font-size:12px;border-bottom:1px solid var(--border);${st || ""}">${s}</td>`;
     $("eaList").innerHTML = rows.length ? `
       <table style="width:100%;border-collapse:collapse">
-        <thead><tr>${th("")}${th("Сотрудник")}${th("Участок")}${th("Оценок")}${th("Первая")}${th("Последняя")}${th("Изменение")}</tr></thead>
+        <thead><tr>${th("")}${th("Сотрудник")}${th("Участок")}${th("Оценки по датам")}${th("Изменение")}</tr></thead>
         <tbody>${rows.map(p => {
           const fl = firstLast(p, type, sec);
-          const n = evalsOf(p, type).length;
-          let first = "—", last = "—", delta = "";
-          if (fl) {
-            if (fl.count > 1) first = `${fmt(fl.a)} <span style="color:var(--gray)">${esc(fl.first.date)}</span>`;
-            last = `${fmt(fl.b)} <span style="color:var(--gray)">${esc(fl.last.date)}</span>`;
-            if (fl.count > 1) {
-              const d = Math.round((fl.b - fl.a) * 100) / 100;
-              delta = d === 0 ? `<span style="color:var(--gray)">0</span>` : `<b style="color:${d > 0 ? C_UP : C_DOWN}">${fmtD(d)}</b>`;
-            }
+          const all = evalsOf(p, type).filter(e => num(e[sec]) !== null);
+          const dates = all.map(e => `<span style="display:inline-block;white-space:nowrap;margin:1px 8px 1px 0"><span style="color:var(--gray)">${esc(e.date)}</span> <b>${fmt(num(e[sec]))}</b></span>`).join("") || "—";
+          let delta = "";
+          if (fl && fl.count > 1) {
+            const d = Math.round((fl.b - fl.a) * 100) / 100;
+            delta = d === 0 ? `<span style="color:var(--gray)">0</span>` : `<b style="color:${d > 0 ? C_UP : C_DOWN}">${fmtD(d)}</b>`;
           }
           return `<tr>${td(`<input type="checkbox" data-k="${esc(p.key)}" ${S.selected[p.key] ? "checked" : ""}>`, "width:28px")}
             ${td(`<b>${esc(p.name)}</b><div style="font-size:11px;color:var(--gray)">${esc(p.position)}</div>`)}
-            ${td(esc(p.site))}${td(String(n), "text-align:center")}${td(first)}${td(last)}${td(delta, "text-align:center")}</tr>`;
+            ${td(esc(p.site))}${td(dates)}${td(delta, "text-align:center")}</tr>`;
         }).join("")}</tbody></table>` : `<div style="padding:14px;font-size:12px;color:var(--gray)">Никого не найдено.</div>`;
     updateCount();
   }

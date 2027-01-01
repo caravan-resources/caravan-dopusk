@@ -11,7 +11,8 @@
 <!-- Справочник организаций (свои ТОО + подрядчики) — общий с anketa.html и instructor.html -->
 <script src="orgs.js"></script>
 <script src="eval-dynamics.js?v=2"></script>
-<script src="eval-analysis.js?v=1"></script>
+<script src="eval-analysis.js?v=2"></script>
+<script src="timing-analysis.js?v=1"></script>
 <style>
 :root {
   --navy:#0B1A35; --navy2:#1B3B6F; --gold:#F4A52A;
@@ -506,8 +507,15 @@ td { padding:8px; border-bottom:1px solid var(--border); }
     <!-- ══ АНАЛИЗ ОБУЧЕНИЯ: сравнительная диаграмма по оценкам (eval-analysis.js) ══ -->
     <div id="screenAnalysis" class="screen">
       <div class="panel">
-        <div class="panel-title">📊 Анализ обучения</div>
+        <div class="panel-title">
+          📊 Анализ обучения
+          <div style="display:flex;gap:6px">
+            <button type="button" id="anModeEval" class="btn-ghost" style="padding:6px 12px;font-size:12px;font-weight:800" onclick="showAnalysisMode('eval')">Оценки работы</button>
+            <button type="button" id="anModeTiming" class="btn-ghost" style="padding:6px 12px;font-size:12px" onclick="showAnalysisMode('timing')">Хронометраж</button>
+          </div>
+        </div>
         <div id="evalAnalysisRoot"></div>
+        <div id="timingAnalysisRoot" style="display:none"></div>
       </div>
     </div>
 
@@ -1277,9 +1285,25 @@ function showScreen(name) {
   });
   document.getElementById("screen"+name.charAt(0).toUpperCase()+name.slice(1)).classList.add("active");
   document.getElementById("nav"+name.charAt(0).toUpperCase()+name.slice(1)).classList.add("active");
-  if (name === "analysis" && window.EvalAnalysis) {
+  if (name === "analysis") showAnalysisMode(ANALYSIS_MODE);
+}
+
+// «Анализ обучения»: два раздела — оценки работы (eval-analysis.js) и хронометраж (timing-analysis.js).
+// Каждый грузится при первом открытии.
+let ANALYSIS_MODE = "eval";
+function showAnalysisMode(mode) {
+  ANALYSIS_MODE = mode;
+  const isEval = mode === "eval";
+  document.getElementById("evalAnalysisRoot").style.display = isEval ? "" : "none";
+  document.getElementById("timingAnalysisRoot").style.display = isEval ? "none" : "";
+  document.getElementById("anModeEval").style.fontWeight = isEval ? "800" : "400";
+  document.getElementById("anModeTiming").style.fontWeight = isEval ? "400" : "800";
+  document.getElementById("anModeEval").style.borderColor = isEval ? "var(--gold)" : "";
+  document.getElementById("anModeTiming").style.borderColor = isEval ? "" : "var(--gold)";
+  if (isEval && window.EvalAnalysis)
     EvalAnalysis.open("evalAnalysisRoot", () => fetchWithRetry(`${CFG.SHEET_URL}?action=getEvaluationsList`, 40000, 3));
-  }
+  if (!isEval && window.TimingAnalysis)
+    TimingAnalysis.open("timingAnalysisRoot", () => fetchWithRetry(`${CFG.SHEET_URL}?action=getTimingRecordsList`, 40000, 3));
 }
 
 // Запрос с таймаутом и повтором — тот же проверенный способ, что и в
@@ -4102,6 +4126,7 @@ async function submitTiming() {
     const val = await res.json();
     if (!val.ok) { alert("Не удалось сохранить: " + (val.error||"")); return; }
     alert(isEditing ? "Замер обновлён." : "Замер сохранён.");
+    if (window.TimingAnalysis) TimingAnalysis.reset(); // новый замер попадёт в «Анализ обучения» при следующем открытии
     TIMING_EDITING_ID = null;
     document.getElementById("timingEditingBanner").style.display = "none";
     document.getElementById("timingSubmitBtn").textContent = "💾 Сохранить замер";
