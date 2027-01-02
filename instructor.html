@@ -3579,6 +3579,15 @@ function competencyGap(emp) {
       .map(t => courseKey(t.course))
       .filter(Boolean)
   );
+  // Курс заменён новым — пройденный прежний засчитывается за новый.
+  // 02.01.2027: «Машинист гидравлического экскаватора» → «Машинист карьерного экскаватора».
+  // Сами записи «Обучение» не меняются.
+  const COURSE_REPLACED_BY = {
+    "Машинист гидравлического экскаватора": ["Машинист карьерного экскаватора"],
+  };
+  Object.keys(COURSE_REPLACED_BY).forEach(oldName => {
+    if (doneCourseNames.has(courseKey(oldName))) COURSE_REPLACED_BY[oldName].forEach(n => doneCourseNames.add(courseKey(n)));
+  });
   const coursesRequired = req.requiredCourses || [];
   // Курс/тест переименовали — старые записи «Обучение» остаются под прежним
   // названием и по строке не совпадают. Тест при переименовании сохраняет id,
