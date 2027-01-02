@@ -1018,7 +1018,7 @@ async function init() {
   refreshMonths(); cutToData(true); updateSourceStates(); render();
   if (/[?&]auto=1\b/.test(location.search)) { haulAuto(); return; }
   loadChecklists(false); loadStatusLog(false); loadAssignments(false);
-  fetch(CFG.SHEET_URL + "?action=haulStatus", { cache: "no-store" }).then(r => r.json()).then(j => { if (j && j.ok) { haulSrvLine(j.lastUpload); if (j.lastPublish) $("haulSrvState").insertAdjacentHTML("beforeend", (j.lastUpload ? "<br>" : "") + "Последняя отправка итогов работникам: <b>" + esc(j.lastPublish.month) + "</b>, " + new Date(j.lastPublish.at).toLocaleString("ru-RU") + ", строк " + j.lastPublish.count + (j.lastPublish.auto ? " (автоматически)" : "") + "."); } }).catch(() => {});
+  haulLoadStatus();
 }
 
 
@@ -1333,6 +1333,8 @@ async function onFiles(list) {
   if (factTouched) { loadChecklists(true); loadStatusLog(true); loadAssignments(true); }
   const prevWarn = $("warnBanner").style.display === "block" ? $("warnBanner").textContent : "";
   banner("infoBanner", ok.join(" ")); banner("warnBanner", skipped.concat(prevWarn ? [prevWarn] : []).join(" "));
+  // План и табель уходят в Опербазу сами: по ним сервер каждый день считает итоги работникам без панели.
+  if (planTouched && planMonth) haulSavePlan(planMonth); else if (rosTouched && $("fMonth").value && PLANS[$("fMonth").value]) haulSavePlan($("fMonth").value);
 }
 document.addEventListener("dragover", e => { e.preventDefault(); });
 document.addEventListener("drop", e => { e.preventDefault(); if ($("app").style.display === "block" && e.dataTransfer && e.dataTransfer.files.length) onFiles(e.dataTransfer.files); });
@@ -2168,6 +2170,31 @@ async function haulAuto() {
   await Promise.all([loadChecklists(true), loadStatusLog(true), loadAssignments(true)]);
   cutToData(true); render();
   await haulPublish(true);
+}
+
+function haulShowStatus(j) {
+  const el = $("haulSrvState"); if (!el || !j || !j.ok) return;
+  const L = [];
+  if (j.plans) L.push(j.plans.length ? "План в Опербазе (для расчёта на сервере): <b>" + j.plans.map(esc).join(", ") + "</b>." : "Плана в Опербазе нет: загрузите книгу KPI, панель сама отправит план, и итоги будут считаться на сервере без панели.");
+  if (j.lastUpload && j.lastUpload.at) L.push("Последняя передача рейсов с компьютера карьера: <b>" + new Date(j.lastUpload.at).toLocaleString("ru-RU") + "</b>, рейсов " + fmtN(j.lastUpload.rows) + ".");
+  const rc = j.lastRecompute;
+  if (rc && rc.at) L.push("Расчёт на сервере " + new Date(rc.at).toLocaleString("ru-RU") + ": " + (rc.ok ? "итоги за <b>" + esc(rc.month) + "</b> обновлены, строк " + rc.count + ", срез " + fmtD(rc.cut) + "." : '<span style="color:var(--red)">' + esc(rc.error || "ошибка") + "</span>"));
+  if (j.lastPublish) L.push("Последняя отправка итогов работникам: <b>" + esc(j.lastPublish.month) + "</b>, " + new Date(j.lastPublish.at).toLocaleString("ru-RU") + ", строк " + j.lastPublish.count + (j.lastPublish.auto === "server" ? " (сервер)" : j.lastPublish.auto ? " (автоматически из панели)" : " (из панели)") + ".");
+  el.innerHTML = L.join("<br>");
+}
+function haulLoadStatus() {
+  return fetch(CFG.SHEET_URL + "?action=haulStatus", { cache: "no-store" }).then(r => r.json()).then(haulShowStatus).catch(() => {});
+}
+async function haulSavePlan(m) {
+  if (!PLANS[m]) return;
+  $("haulSrvState").textContent = "Отправка плана на " + m + " в Опербазу…";
+  try {
+    const j = await haulPost({ action: "savePlanHaul", plan: Object.assign({}, PLANS[m], { month: m }), ros: ROS });
+    const rc = j.recompute;
+    banner("infoBanner", ($("infoBanner").style.display === "block" ? $("infoBanner").textContent + " " : "") + "План на " + m + " передан в Опербазу" +
+      (rc && rc.ok ? ", итоги работникам пересчитаны на сервере (" + rc.count + " строк)." : rc && rc.error ? ". " + rc.error : "."));
+  } catch (e) { banner("warnBanner", "План на " + m + " не передан в Опербазу: " + e.message + ". Итоги на сервере считаться не будут, пока план не дойдёт."); }
+  haulLoadStatus();
 }
 </script>
 </body>

@@ -270,6 +270,7 @@ input:focus, select:focus, textarea:focus { border-color:var(--gold); }
       <div class="success-title" id="successTitle">Готово</div>
       <div class="success-sub" id="successSub">Спасибо! Данные зафиксированы.</div>
       <button class="btn" id="bvrBtnDone" style="display:none;margin-top:14px;background:var(--navy);color:#fff" onclick="openBvr()">Перейти к журналу бурения</button>
+      <a class="btn" id="haulBtnDone" href="moi-vyvozka.html" style="display:none;margin-top:10px;background:var(--gold);color:var(--navy);text-decoration:none;box-sizing:border-box">Мой план вывозки</a>
     </div>
   </div>
 </div>
@@ -965,6 +966,15 @@ async function submitChecklist() {
     document.getElementById("successTitle").textContent = q ? "Сохранено на телефоне" : (isHandover ? "Горячая пересменка зафиксирована" : "Чек-лист отправлен");
     document.getElementById("successSub").textContent = q ? QUEUED_TEXT : (isHandover ? "Спасибо! Рейсы с этого момента будут засчитаны вам." : "Спасибо! Осмотр зафиксирован.");
     showScreen("Success");
+    // «Мой план вывозки»: сервер в ответ на чек-лист самосвала, экскаватора или погрузчика отдаёт личный код
+    // этого работника; телефон запоминает его, и страница moi-vyvozka.html открывает его цифры без ссылки.
+    const haulCode = out.data && out.data.haulCode;
+    const hb = document.getElementById("haulBtnDone");
+    if (hb) hb.style.display = "none";
+    if (haulCode && /^(HT|EX|WL)/i.test(String(equipment.equipmentId || ""))) {
+      try { localStorage.setItem("operbaza.myHaul.code", haulCode); } catch (e) {}
+      if (hb) hb.style.display = "block";
+    }
     // Журнал бурения подставит этого оператора сам (bvr-form.html читает bvr.lastEmp)
     if (/Буров/i.test(equipment.type || "")) { try { localStorage.setItem("bvr.lastEmp", JSON.stringify({ id: selected.id, name: selected.name })); } catch(e) {} }
     // GPS-трекер смены — только после осмотра (не после заправки), запускаем
